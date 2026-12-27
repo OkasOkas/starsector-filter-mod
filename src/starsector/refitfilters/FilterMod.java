@@ -94,23 +94,22 @@ public final class FilterMod extends BaseModPlugin {
   static boolean chooseMinimumHandle(float low,float high,int startX,int currentX){if(Math.abs(low-high)<1f&&currentX!=startX)return currentX<startX;return Math.abs(startX-low)<Math.abs(startX-high);}
   static boolean matchesAny(String value,Set<String> filters){if(filters.isEmpty())return true;for(String filter:filters)if(value!=null&&value.equalsIgnoreCase(filter))return true;return false;}
   static final String COMMON_FACTION="__common_unknown__";
-  static boolean originHint(String itemId,String factionId,String factionName,String design,Set<String> tags,String modId,String modName,boolean priority){
+  static boolean originHint(String itemId,String factionId,String factionName,String design,String modId,String modName){
     String f=factionId==null?"":factionId.toLowerCase(Locale.ROOT), item=itemId==null?"":itemId.toLowerCase(Locale.ROOT);
     if(f.length()<3)return false;
     if(item.startsWith(f+"_")||item.startsWith(f+"-")||item.startsWith(f+"."))return true;
-    if(tags!=null)for(String tag:tags){String t=tag.toLowerCase(Locale.ROOT);if(t.equals(f)||t.startsWith(f+"_")||t.startsWith(f+"-"))return true;}
     if(modId!=null&&modId.equalsIgnoreCase(f))return true;
     String name=factionName==null?"":factionName.trim();
     if(name.length()>=4&&((design!=null&&design.equalsIgnoreCase(name))||(modName!=null&&modName.equalsIgnoreCase(name))))return true;
-    return priority;
+    return false;
   }
   static Set<String> itemFactions(String id,State state,boolean fighter){
     String key=(fighter?"f:":"w:")+id;Set<String> cached=state.factionCache.get(key);if(cached!=null)return cached;
     Set<String> result=new HashSet<String>();try{
-      Set<String> tags;String design;ModSpecAPI source;
-      if(fighter){FighterWingSpecAPI spec=Global.getSettings().getFighterWingSpec(id);tags=spec.getTags();source=spec.getSourceMod();design=spec.getVariant()==null||spec.getVariant().getHullSpec()==null?null:spec.getVariant().getHullSpec().getManufacturer();}
-      else {WeaponSpecAPI spec=Global.getSettings().getWeaponSpec(id);tags=spec.getTags();source=spec.getSourceMod();design=spec.getManufacturer();}
-      for(FactionAPI f:Global.getSector().getAllFactions())if(!f.isPlayerFaction()&&originHint(id,f.getId(),f.getDisplayName(),design,tags,source==null?null:source.getId(),source==null?null:source.getName(),fighter?f.isFighterPriority(id):f.isWeaponPriority(id)))result.add(f.getId());
+      String design;ModSpecAPI source;
+      if(fighter){FighterWingSpecAPI spec=Global.getSettings().getFighterWingSpec(id);source=spec.getSourceMod();design=spec.getVariant()==null||spec.getVariant().getHullSpec()==null?null:spec.getVariant().getHullSpec().getManufacturer();}
+      else {WeaponSpecAPI spec=Global.getSettings().getWeaponSpec(id);source=spec.getSourceMod();design=spec.getManufacturer();}
+      for(FactionAPI f:Global.getSector().getAllFactions())if(!f.isPlayerFaction()&&originHint(id,f.getId(),f.getDisplayName(),design,source==null?null:source.getId(),source==null?null:source.getName()))result.add(f.getId());
     }catch(RuntimeException e){Global.getLogger(FilterMod.class).warn("Unable to identify equipment faction: "+id,e);}
     if(result.isEmpty())result.add(COMMON_FACTION);state.factionCache.put(key,result);return result;
   }

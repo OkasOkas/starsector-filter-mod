@@ -79,8 +79,9 @@ public class FilterLogicTest {
     state.clear();require(state.minRange.isEmpty()&&state.maxRange.isEmpty()&&state.factions.isEmpty()&&state.roles.isEmpty(),"clear resets state");
     require(FilterMod.inside(800,"800","900")&&FilterMod.inside(900,"800","900")&&!FilterMod.inside(901,"800","900"),"range bounds must be inclusive");
     require(FilterMod.sliderValue(0f,1000)==0&&FilterMod.sliderValue(.5f,1000)==500&&FilterMod.sliderValue(2f,1000)==1000,"slider positions must map and clamp to current maximum");
-    require(FilterMod.originHint("uaf_gun","uaf","Auroran Federation",null,Collections.<String>emptySet(),null,null,false),"faction-prefixed equipment should be attributable");
-    require(!FilterMod.originHint("heavymauler","unrelated","Unrelated Faction","Common",Collections.<String>emptySet(),null,null,false),"common equipment must not match an unrelated faction");
+    require(FilterMod.originHint("uaf_gun","uaf","Auroran Federation",null,null,null),"faction-prefixed equipment should be attributable");
+    require(!FilterMod.originHint("heavymauler","unrelated","Unrelated Faction","Common",null,null),"common equipment must not match an unrelated faction");
+    for(String id:Arrays.asList("heavymauler","hveldriver","heavyneedler"))require(!FilterMod.originHint(id,"remnant","Remnants","Common",null,null),id+" is common equipment, not Remnant faction equipment");
     System.out.println("Filter logic tests passed");
   }
 }
