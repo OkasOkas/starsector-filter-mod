@@ -8,7 +8,8 @@ import java.util.*;
 public class FilterLogicTest {
   public static class Picker { final Inner inner = new Inner(); public Inner getInnerPanel(){return inner;} }
   public static class Inner { final Controls controls=new Controls(); final Items items=new Items(); public List<Object> getChildrenCopy(){return Arrays.<Object>asList(controls,items);} }
-  public static class Controls { public void addItem(Object o){} }
+  // The actual vanilla filter bar uses a four-argument addItem, not the list's one-argument overload.
+  public static class Controls { public void addItem(Object id,String label,java.awt.Color color,String tooltip){} }
   public static class Items { final List<Object> items=new ArrayList<Object>(); public List<Object> getItems(){return items;} public void clear(){items.clear();} public void addItem(Object item){items.add(item);} }
   public static class Item { final Tooltip tooltip; Item(WeaponSpecAPI spec){tooltip=new Tooltip(spec);} public Tooltip getTooltip(){return tooltip;} }
   public static class Tooltip { WeaponSpecAPI spec; Tooltip(WeaponSpecAPI s){spec=s;} }
@@ -19,6 +20,7 @@ public class FilterLogicTest {
         case "getSize": return WeaponAPI.WeaponSize.MEDIUM;
         case "getPrimaryRoleStr": return "Anti Shield";
         case "getWeaponId": return "test"+range;
+        case "getOrdnancePointCost": return range==450f?3f:range==700f?6f:10f;
         case "isBeam": return false;
         default: if(m.getReturnType()==boolean.class)return false; if(m.getReturnType()==float.class)return 0f; if(m.getReturnType()==int.class)return 0; return null;
       }
@@ -36,6 +38,11 @@ public class FilterLogicTest {
     picker.inner.items.items.clear();picker.inner.items.items.addAll(Arrays.<Object>asList(shortWeapon,boundaryWeapon,longWeapon));
     state.minRange="";state.maxRange="700";script.dirty=true;FilterMod.apply(picker,state,false,script);
     require(picker.inner.items.items.equals(Arrays.<Object>asList(shortWeapon,boundaryWeapon)),"700 maximum should include 700");
+    picker.inner.items.items.clear();picker.inner.items.items.addAll(Arrays.<Object>asList(shortWeapon,boundaryWeapon,longWeapon));
+    state.maxRange="";state.maxOp="6";script.dirty=true;FilterMod.apply(picker,state,false,script);
+    require(picker.inner.items.items.equals(Arrays.<Object>asList(shortWeapon,boundaryWeapon)),"6 OP maximum should remove the 10 OP weapon");
+    state.clear();state.role="Anti Shield";state.type="beam";require(!FilterMod.matches(weapon(700),state,false),"projectile must not match beam");
+    state.type="projectile";state.size="MEDIUM";require(FilterMod.matches(weapon(700),state,false),"selected role, type and size should combine");
     state.clear();require(state.minRange.isEmpty()&&state.maxRange.isEmpty()&&state.faction.isEmpty(),"clear resets state");
     require(FilterMod.inside(800,"800","900")&&FilterMod.inside(900,"800","900")&&!FilterMod.inside(901,"800","900"),"range bounds must be inclusive");
     System.out.println("Filter logic tests passed");

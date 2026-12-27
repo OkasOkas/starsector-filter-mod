@@ -106,12 +106,20 @@ public final class FilterMod extends BaseModPlugin {
       if(market!=null){SubmarketAPI storage=market.getSubmarket(Submarkets.SUBMARKET_STORAGE);if(storage!=null)addCargoIds(storage.getCargoNullOk(),fighter,ids);}
     }
     Object inner=call(picker,"getInnerPanel"), cs=call(inner,"getChildrenCopy");
-    if(cs instanceof List){List<?> children=(List<?>)cs;int i=0;while(i<children.size()&&method(children.get(i),"addItem",1)==null)i++;if(i+1<children.size()){
+    if(cs instanceof List){List<?> children=(List<?>)cs;int i=0;while(i<children.size()&&method(children.get(i),"addItem",4)==null)i++;if(i+1<children.size()){
       Object raw=call(children.get(i+1),"getItems");if(raw instanceof List)for(Object item:(List<?>)raw){Object itemSpec=spec(item,fighter?FighterWingSpecAPI.class:WeaponSpecAPI.class);if(itemSpec instanceof FighterWingSpecAPI)ids.add(((FighterWingSpecAPI)itemSpec).getId());else if(itemSpec instanceof WeaponSpecAPI)ids.add(((WeaponSpecAPI)itemSpec).getWeaponId());}
     }}
     Map<String,String> options=new TreeMap<String,String>(String.CASE_INSENSITIVE_ORDER);
     for(FactionAPI faction:Global.getSector().getAllFactions())for(String id:ids)if(fighter?faction.knowsFighter(id):faction.knowsWeapon(id)){String name=faction.getDisplayName();if(options.containsKey(name))name=name+" ["+faction.getId()+"]";options.put(name,faction.getId());break;}
     return options;
+  }
+  static Set<String> availableRoles(Object picker,boolean fighter) throws Exception {
+    Set<String> roles=new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
+    Object inner=call(picker,"getInnerPanel"), cs=call(inner,"getChildrenCopy");
+    if(cs instanceof List){List<?> children=(List<?>)cs;int i=0;while(i<children.size()&&method(children.get(i),"addItem",4)==null)i++;if(i+1<children.size()){
+      Object raw=call(children.get(i+1),"getItems");if(raw instanceof List)for(Object item:(List<?>)raw){Object itemSpec=spec(item,fighter?FighterWingSpecAPI.class:WeaponSpecAPI.class);String role=itemSpec instanceof FighterWingSpecAPI?((FighterWingSpecAPI)itemSpec).getRoleDesc():itemSpec instanceof WeaponSpecAPI?((WeaponSpecAPI)itemSpec).getPrimaryRoleStr():null;if(role!=null&&!role.trim().isEmpty())roles.add(role.trim());}
+    }}
+    return roles;
   }
   static boolean matches(Object o,State s,boolean fighter){
     if(fighter){ FighterWingSpecAPI f=(FighterWingSpecAPI)o;
@@ -124,7 +132,7 @@ public final class FilterMod extends BaseModPlugin {
   }
   static void apply(Object picker,State state,boolean fighter,RefitScript script) throws Exception {
     Object inner=call(picker,"getInnerPanel"); Object cs=call(inner,"getChildrenCopy"); if(!(cs instanceof List))return; List<?> children=(List<?>)cs;
-    int i=0; while(i<children.size()&&method(children.get(i),"addItem",1)==null)i++; if(i+1>=children.size())return;
+    int i=0; while(i<children.size()&&method(children.get(i),"addItem",4)==null)i++; if(i+1>=children.size())return;
     Object list=children.get(i+1), raw=call(list,"getItems"); if(!(raw instanceof List))return;
     List<?> items=new ArrayList<Object>((List<?>)raw); Object first=items.isEmpty()?null:items.get(0), last=items.isEmpty()?null:items.get(items.size()-1);
     if(!script.dirty && list==script.lastList && items.size()==script.lastCount && first==script.lastFirst && last==script.lastLast)return;
@@ -138,34 +146,44 @@ public final class FilterMod extends BaseModPlugin {
   static CustomPanelAPI makePanel(UIComponentAPI picker,State state,boolean fighter,UIPanelAPI parent,RefitScript script){
     UI plugin=new UI(state,fighter,picker,script); CustomPanelAPI p=Global.getSettings().createCustom(190,450,plugin); plugin.panel=p;
     TooltipMakerAPI ui=p.createUIElement(190,450,false); ui.addSectionHeading("FILTERS",com.fs.starfarer.api.ui.Alignment.MID,0);
-    plugin.add(ui,"Role",state.role,0); ui.addPara("Faction",3); plugin.factionButton=ui.addButton("Choose faction", "faction", 170, 20, 1);
-    if(!fighter){plugin.add(ui,"Size",state.size,2);plugin.add(ui,"Type",state.type,3);plugin.add(ui,"Range min",state.minRange,4);plugin.add(ui,"Range max",state.maxRange,5);}
+    ui.addPara("Role",3); plugin.roleButton=ui.addButton("Role: All", "role", 170, 20, 1);
+    ui.addPara("Faction",3); plugin.factionButton=ui.addButton("Faction: All", "faction", 170, 20, 1);
+    if(!fighter){ui.addPara("Size",3);plugin.sizeButton=ui.addButton("Size: All", "size", 170, 20, 1);ui.addPara("Type",3);plugin.typeButton=ui.addButton("Type: All", "type", 170, 20, 1);plugin.add(ui,"Range min",state.minRange,4);plugin.add(ui,"Range max",state.maxRange,5);}
     plugin.add(ui,"OP min",state.minOp,6);plugin.add(ui,"OP max",state.maxOp,7);
     if(fighter){plugin.add(ui,"Crew min",state.minCrew,8);plugin.add(ui,"Crew max",state.maxCrew,9);}
-    plugin.clear=ui.addButton("CLEAR", "clear", 170, 22, 4); p.addUIElement(ui).inTL(0,0); parent.addComponent(p).rightOfTop(picker,5);return p;
+    plugin.clear=ui.addButton("CLEAR", "clear", 170, 22, 4); plugin.mainUI=ui; p.addUIElement(ui).inTL(0,0); parent.addComponent(p).rightOfTop(picker,5);return p;
   }
   static final class UI implements CustomUIPanelPlugin {
-    final State s; final boolean fighter; final UIComponentAPI picker; final RefitScript script; final Map<Integer,TextFieldAPI> fields=new LinkedHashMap<Integer,TextFieldAPI>(); ButtonAPI clear, factionButton; CustomPanelAPI panel; TooltipMakerAPI factionMenu; final Map<ButtonAPI,String> factionChoices=new LinkedHashMap<ButtonAPI,String>(); PositionAPI position; String previous="";
+    final State s; final boolean fighter; final UIComponentAPI picker; final RefitScript script; final Map<Integer,TextFieldAPI> fields=new LinkedHashMap<Integer,TextFieldAPI>(); ButtonAPI clear, factionButton, roleButton, typeButton, sizeButton; CustomPanelAPI panel; TooltipMakerAPI mainUI, choiceMenu; String choiceKind; final Map<ButtonAPI,String> choices=new LinkedHashMap<ButtonAPI,String>(); PositionAPI position; String previous="";
     UI(State s,boolean f,UIComponentAPI p,RefitScript script){this.s=s;fighter=f;picker=p;this.script=script;}
     void add(TooltipMakerAPI ui,String label,String v,int id){ui.addPara(label,3);TextFieldAPI t=ui.addTextField(170,18,"graphics/fonts/victor10.fnt",1);t.setText(v);fields.put(id,t);}
     public void advance(float amount){
-      if(clear!=null&&clear.isChecked()){clear.setChecked(false);s.clear();for(TextFieldAPI t:fields.values())t.setText("");closeFactionMenu();}
-      if(factionButton!=null&&factionButton.isChecked()){factionButton.setChecked(false);if(factionMenu==null)openFactionMenu();else closeFactionMenu();}
-      for(Map.Entry<ButtonAPI,String> e:new ArrayList<Map.Entry<ButtonAPI,String>>(factionChoices.entrySet()))if(e.getKey().isChecked()){s.faction=e.getValue();closeFactionMenu();break;}
+      if(clear!=null&&clear.isChecked()){clear.setChecked(false);s.clear();for(TextFieldAPI t:fields.values())t.setText("");closeChoiceMenu();}
+      if(factionButton!=null&&factionButton.isChecked()){factionButton.setChecked(false);openChoiceMenu("faction");}
+      if(roleButton!=null&&roleButton.isChecked()){roleButton.setChecked(false);openChoiceMenu("role");}
+      if(typeButton!=null&&typeButton.isChecked()){typeButton.setChecked(false);openChoiceMenu("type");}
+      if(sizeButton!=null&&sizeButton.isChecked()){sizeButton.setChecked(false);openChoiceMenu("size");}
+      for(Map.Entry<ButtonAPI,String> e:new ArrayList<Map.Entry<ButtonAPI,String>>(choices.entrySet()))if(e.getKey().isChecked()){String choice=e.getValue();if(!"__BACK__".equals(choice)){if("faction".equals(choiceKind))s.faction=choice;else if("role".equals(choiceKind))s.role=choice;else if("type".equals(choiceKind))s.type=choice;else if("size".equals(choiceKind))s.size=choice;}closeChoiceMenu();break;}
       if(factionButton!=null){FactionAPI f=s.faction.isEmpty()?null:Global.getSector().getFaction(s.faction);factionButton.setText(f==null?"Faction: All":f.getDisplayName());}
-      s.role=value(0);if(!fighter){s.size=value(2);s.type=value(3);s.minRange=value(4);s.maxRange=value(5);}s.minOp=value(6);s.maxOp=value(7);if(fighter){s.minCrew=value(8);s.maxCrew=value(9);}
-      String now;StringBuilder b=new StringBuilder(s.faction).append('\u0001');for(TextFieldAPI t:fields.values())b.append(t.getText()).append('\u0001');now=b.toString();
+      if(roleButton!=null)roleButton.setText(s.role.isEmpty()?"Role: All":s.role);if(sizeButton!=null)sizeButton.setText(s.size.isEmpty()?"Size: All":s.size);if(typeButton!=null)typeButton.setText(s.type.isEmpty()?"Type: All":s.type);
+      if(!fighter){s.minRange=value(4);s.maxRange=value(5);}s.minOp=value(6);s.maxOp=value(7);if(fighter){s.minCrew=value(8);s.maxCrew=value(9);}
+      String now;StringBuilder b=new StringBuilder(s.faction).append('\u0001').append(s.role).append('\u0001').append(s.type).append('\u0001').append(s.size).append('\u0001');for(TextFieldAPI t:fields.values())b.append(t.getText()).append('\u0001');now=b.toString();
       if(!now.equals(previous)){previous=now;script.dirty=true;try{call(picker,"notifyFilterChanged");}catch(Exception e){Global.getLogger(FilterMod.class).warn("Unable to refresh refit filters",e);}}
     }
     String value(int i){TextFieldAPI t=fields.get(i);return t==null?"":t.getText();}
-    void closeFactionMenu(){if(factionMenu!=null)panel.removeComponent(factionMenu);factionMenu=null;factionChoices.clear();}
-    void openFactionMenu(){try{
-      Map<String,String> options=availableFactions(picker,fighter);factionMenu=panel.createUIElement(180,260,true);factionMenu.addSectionHeading("AVAILABLE FACTIONS",Alignment.MID,0);
-      factionChoices.put(factionMenu.addButton("All", "all", 164, 20, 2),"");
-      for(Map.Entry<String,String> e:options.entrySet())factionChoices.put(factionMenu.addButton(e.getKey(),e.getValue(),164,20,2),e.getValue());
-      if(options.isEmpty())factionMenu.addPara("No matching factions found",4);
-      panel.addUIElement(factionMenu).inTL(5,55);
-    }catch(Exception e){Global.getLogger(FilterMod.class).warn("Unable to list factions",e);closeFactionMenu();}}
+    void closeChoiceMenu(){if(choiceMenu!=null){panel.removeComponent(choiceMenu);choiceMenu=null;panel.addUIElement(mainUI).inTL(0,0);}choices.clear();choiceKind=null;}
+    void openChoiceMenu(String kind){try{
+      if(choiceMenu!=null)closeChoiceMenu(); choiceKind=kind;
+      Map<String,String> options=new LinkedHashMap<String,String>();
+      if("faction".equals(kind))options.putAll(availableFactions(picker,fighter));
+      else if("size".equals(kind)){options.put("Small","SMALL");options.put("Medium","MEDIUM");options.put("Large","LARGE");}
+      else if("type".equals(kind)){options.put("Projectile","projectile");options.put("Beam","beam");}
+      else if("role".equals(kind)){for(String role:availableRoles(picker,fighter))options.put(role,role);}
+      panel.removeComponent(mainUI);choiceMenu=panel.createUIElement(185,440,true);choiceMenu.addSectionHeading("SELECT "+kind.toUpperCase(Locale.ROOT),Alignment.MID,0);
+      choices.put(choiceMenu.addButton("Back", "back", 168, 20, 2),"__BACK__"); choices.put(choiceMenu.addButton("All", "all", 168, 20, 2),"");
+      for(Map.Entry<String,String> e:options.entrySet())choices.put(choiceMenu.addButton(e.getKey(),e.getValue(),168,20,2),e.getValue());
+      if(options.isEmpty())choiceMenu.addPara("No options available",4);panel.addUIElement(choiceMenu).inTL(2,2);
+    }catch(Exception e){Global.getLogger(FilterMod.class).warn("Unable to list filter options",e);closeChoiceMenu();}}
     public void positionChanged(PositionAPI p){position=p;} public void renderBelow(float a){if(position==null)return; GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS); GL11.glDisable(GL11.GL_TEXTURE_2D); GL11.glEnable(GL11.GL_BLEND); GL11.glBlendFunc(GL11.GL_SRC_ALPHA,GL11.GL_ONE_MINUS_SRC_ALPHA); GL11.glColor4f(0.01f,0.04f,0.06f,0.96f*a); GL11.glBegin(GL11.GL_QUADS); float x=position.getX(),y=position.getY(),w=position.getWidth(),h=position.getHeight(); GL11.glVertex2f(x,y);GL11.glVertex2f(x+w,y);GL11.glVertex2f(x+w,y+h);GL11.glVertex2f(x,y+h);GL11.glEnd();GL11.glPopAttrib();} public void render(float a){} public void processInput(List<InputEventAPI> events){for(InputEventAPI e:events)if(e.isMouseDownEvent())for(TextFieldAPI t:fields.values())if(t.getPosition().containsEvent(e)){t.grabFocus();break;}} public void buttonPressed(Object id){}
   }
 }
