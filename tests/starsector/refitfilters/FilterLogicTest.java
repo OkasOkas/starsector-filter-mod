@@ -40,13 +40,25 @@ public class FilterLogicTest {
     FilterMod.removeUIElement(panel,scrolling);require(removed[0]==wrapper,"scrolling menu must remove its wrapper");
     FilterMod.removeUIElement(panel,plain);require(removed[0]==plain,"non-scrolling element must remove itself");
   }
+  static void testTwoHandleSlider(){
+    FilterMod.State state=new FilterMod.State(); FilterMod.RefitScript script=new FilterMod.RefitScript();script.rangeMaximum=1000;
+    FilterMod.UI ui=new FilterMod.UI(state,false,null,script);FilterMod.UI.Slider slider=ui.new Slider("range",null,null);
+    require(slider.minimum()==0&&slider.upper()==1000,"default slider must span current range");
+    slider.moveValue(500,true);require(slider.minimum()==500&&slider.upper()==1000,"minimum handle moves independently");
+    slider.moveValue(900,false);require(slider.minimum()==500&&slider.upper()==900,"maximum handle moves independently");
+    slider.moveValue(1000,true);require(slider.minimum()==900&&slider.upper()==900,"minimum cannot cross maximum");
+    slider.moveValue(400,false);require(slider.minimum()==900&&slider.upper()==900,"maximum cannot cross minimum");
+    slider.moveValue(1000,false);script.rangeMaximum=1200;require(slider.upper()==1200,"full-range maximum must follow the current picker");
+  }
   public static void main(String[] args) throws Exception {
     testElementRemoval();
+    testTwoHandleSlider();
     FilterMod.State state=new FilterMod.State(); FilterMod.RefitScript script=new FilterMod.RefitScript(); Picker picker=new Picker();
     Item shortWeapon=new Item(weapon(450)), boundaryWeapon=new Item(weapon(700)), longWeapon=new Item(weapon(900));
     picker.inner.items.items.addAll(Arrays.<Object>asList(shortWeapon,boundaryWeapon,longWeapon));
     state.minRange="700"; FilterMod.apply(picker,state,false,script);
     require(picker.inner.items.items.equals(Arrays.<Object>asList(boundaryWeapon,longWeapon)),"700 minimum should keep 700 and above");
+    require(script.rangeMaximum==900&&script.opMaximum==10,"sliders must use the maximum of the vanilla picker before our filters");
     FilterMod.apply(picker,state,false,script); require(picker.inner.items.items.size()==2,"unchanged list must remain stable");
     // Simulate the game rebuilding its original list after changing a filter.
     picker.inner.items.items.clear();picker.inner.items.items.addAll(Arrays.<Object>asList(shortWeapon,boundaryWeapon,longWeapon));
@@ -55,10 +67,13 @@ public class FilterLogicTest {
     picker.inner.items.items.clear();picker.inner.items.items.addAll(Arrays.<Object>asList(shortWeapon,boundaryWeapon,longWeapon));
     state.maxRange="";state.maxOp="6";script.dirty=true;FilterMod.apply(picker,state,false,script);
     require(picker.inner.items.items.equals(Arrays.<Object>asList(shortWeapon,boundaryWeapon)),"6 OP maximum should remove the 10 OP weapon");
-    state.clear();state.role="Anti Shield";state.type="beam";require(!FilterMod.matches(weapon(700),state,false),"projectile must not match beam");
-    state.type="projectile";state.size="MEDIUM";require(FilterMod.matches(weapon(700),state,false),"selected role, type and size should combine");
-    state.clear();require(state.minRange.isEmpty()&&state.maxRange.isEmpty()&&state.faction.isEmpty(),"clear resets state");
+    state.clear();state.roles.add("Anti Shield");state.types.add("beam");require(!FilterMod.matches(weapon(700),state,false),"projectile must not match beam");
+    state.types.add("projectile");state.sizes.add("MEDIUM");state.sizes.add("SMALL");require(FilterMod.matches(weapon(700),state,false),"multiple choices within a filter should match either selection");
+    state.roles.clear();state.roles.add("Anti Armor");state.roles.add("Anti Shield");require(FilterMod.matches(weapon(700),state,false),"multiple roles should match either role");
+    require(!FilterMod.matchesAny("Heavy Fighter",new HashSet<String>(Arrays.asList("Fighter"))),"specific fighter roles should not match other role labels");
+    state.clear();require(state.minRange.isEmpty()&&state.maxRange.isEmpty()&&state.factions.isEmpty()&&state.roles.isEmpty(),"clear resets state");
     require(FilterMod.inside(800,"800","900")&&FilterMod.inside(900,"800","900")&&!FilterMod.inside(901,"800","900"),"range bounds must be inclusive");
+    require(FilterMod.sliderValue(0f,1000)==0&&FilterMod.sliderValue(.5f,1000)==500&&FilterMod.sliderValue(2f,1000)==1000,"slider positions must map and clamp to current maximum");
     System.out.println("Filter logic tests passed");
   }
 }

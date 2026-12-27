@@ -17,18 +17,21 @@ import com.fs.starfarer.api.ui.*;
 import java.lang.invoke.*;
 import java.util.*;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.input.Keyboard;
 
 /** Experimental 0.98a picker integration. UI traversal based on Refit Filters Weapon Class (CC0). */
 public final class FilterMod extends BaseModPlugin {
   @Override public void onGameLoad(boolean newGame) { Global.getSector().addTransientScript(new RefitScript()); }
   static final class State {
-    String minRange="", maxRange="", minOp="", maxOp="", minCrew="", maxCrew="", size="", role="", type="", faction="";
-    void clear(){ minRange=maxRange=minOp=maxOp=minCrew=maxCrew=size=role=type=faction=""; }
+    String minRange="", maxRange="", minOp="", maxOp="", minCrew="", maxCrew="";
+    final Set<String> sizes=new LinkedHashSet<String>(), roles=new LinkedHashSet<String>(), types=new LinkedHashSet<String>(), factions=new LinkedHashSet<String>();
+    void clear(){ minRange=maxRange=minOp=maxOp=minCrew=maxCrew=""; sizes.clear();roles.clear();types.clear();factions.clear(); }
   }
   static final class RefitScript implements EveryFrameScript {
     final State weapons = new State(), fighters = new State();
     Object lastPicker; CustomPanelAPI panel; UIPanelAPI parent; boolean inRefit; long nextCheck;
     Object lastList, lastFirst, lastLast; int lastCount=-1; boolean dirty=true;
+    int rangeMaximum, opMaximum, crewMaximum; final Set<String> listedRoles=new TreeSet<String>(String.CASE_INSENSITIVE_ORDER); final Set<String> listedIds=new HashSet<String>();
     public boolean isDone(){ return false; }
     public boolean runWhilePaused(){ return true; }
     public void advance(float amount){
@@ -44,7 +47,7 @@ public final class FilterMod extends BaseModPlugin {
         Object picker=find(core,"getPickedWeaponSpec",new IdentityHashMap<Object,Boolean>(),0); boolean fighter=false;
         if(picker==null){ picker=find(core,"getPickedFighterSpec",new IdentityHashMap<Object,Boolean>(),0); fighter=true; }
         if(picker==null){lastPicker=null; lastList=null; if(panel!=null && parent!=null){parent.removeComponent(panel);} panel=null; parent=null; return;}
-        if(picker!=lastPicker){ if(panel!=null && parent!=null) parent.removeComponent(panel); parent=(UIPanelAPI)core; lastPicker=picker; lastList=null; dirty=true; panel=makePanel((UIComponentAPI)picker,fighter?fighters:weapons,fighter,parent,this); }
+        if(picker!=lastPicker){ if(panel!=null && parent!=null) parent.removeComponent(panel); parent=(UIPanelAPI)core; lastPicker=picker; lastList=null; dirty=true; rangeMaximum=opMaximum=crewMaximum=0;listedRoles.clear();listedIds.clear();panel=makePanel((UIComponentAPI)picker,fighter?fighters:weapons,fighter,parent,this); }
         apply(picker, fighter?fighters:weapons, fighter,this);
       } catch(Throwable e){ Global.getLogger(FilterMod.class).warn("Refit filter integration unavailable",e); lastPicker=null; nextCheck=System.nanoTime()+10000000000L; }
     }
@@ -89,17 +92,20 @@ public final class FilterMod extends BaseModPlugin {
     }return null;
   }
   static boolean inside(float n,String min,String max){try {return (min.trim().isEmpty()||n>=Float.parseFloat(min.trim()))&&(max.trim().isEmpty()||n<=Float.parseFloat(max.trim()));}catch(NumberFormatException e){return true;}}
+  static int sliderValue(float fraction,int maximum){return Math.round(Math.max(0f,Math.min(1f,fraction))*Math.max(0,maximum));}
   static boolean contains(String value,String filter){return filter.trim().isEmpty()||(value!=null&&value.toLowerCase(Locale.ROOT).contains(filter.trim().toLowerCase(Locale.ROOT)));}
-  static boolean faction(String id,String q,boolean fighter){
-    if(q.trim().isEmpty())return true;
-    for(FactionAPI f:Global.getSector().getAllFactions()) if(f.getId().equals(q)&&(fighter?f.knowsFighter(id):f.knowsWeapon(id)))return true;
+  static boolean matchesAny(String value,Set<String> filters){if(filters.isEmpty())return true;for(String filter:filters)if(value!=null&&value.equalsIgnoreCase(filter))return true;return false;}
+  static boolean faction(String id,Set<String> selected,boolean fighter){
+    if(selected.isEmpty())return true;
+    for(FactionAPI f:Global.getSector().getAllFactions()) if(selected.contains(f.getId())&&(fighter?f.knowsFighter(id):f.knowsWeapon(id)))return true;
     return false;
   }
   static void addCargoIds(CargoAPI cargo,boolean fighter,Set<String> ids){
     if(cargo==null)return; for(CargoAPI.CargoItemQuantity<String> q:(fighter?cargo.getFighters():cargo.getWeapons())) if(q.getCount()>0)ids.add(q.getItem());
   }
-  static Map<String,String> availableFactions(Object picker,boolean fighter) throws Exception {
+  static Map<String,String> availableFactions(Object picker,boolean fighter,RefitScript script) throws Exception {
     Set<String> ids=new HashSet<String>();
+    ids.addAll(script.listedIds);
     if(Global.getSector().getPlayerFleet()!=null)addCargoIds(Global.getSector().getPlayerFleet().getCargo(),fighter,ids);
     if(Global.getSector().getCampaignUI().getCurrentInteractionDialog()!=null && Global.getSector().getCampaignUI().getCurrentInteractionDialog().getInteractionTarget()!=null){
       MarketAPI market=Global.getSector().getCampaignUI().getCurrentInteractionDialog().getInteractionTarget().getMarket();
@@ -123,12 +129,12 @@ public final class FilterMod extends BaseModPlugin {
   }
   static boolean matches(Object o,State s,boolean fighter){
     if(fighter){ FighterWingSpecAPI f=(FighterWingSpecAPI)o;
-      if(!contains(f.getRoleDesc(),s.role)||!faction(f.getId(),s.faction,true))return false;
+      if(!matchesAny(f.getRoleDesc(),s.roles)||!faction(f.getId(),s.factions,true))return false;
       if((!s.minOp.trim().isEmpty()||!s.maxOp.trim().isEmpty())&&!inside(f.getOpCost(null),s.minOp,s.maxOp))return false;
       if(!s.minCrew.trim().isEmpty()||!s.maxCrew.trim().isEmpty()){if(f.getVariant()==null||f.getVariant().getHullSpec()==null)return false; if(!inside(f.getVariant().getHullSpec().getMinCrew(),s.minCrew,s.maxCrew))return false;} return true;
     }
     WeaponSpecAPI w=(WeaponSpecAPI)o;
-    return contains(w.getSize().name(),s.size)&&contains(w.getPrimaryRoleStr(),s.role)&&contains(w.isBeam()?"beam":"projectile",s.type)&&faction(w.getWeaponId(),s.faction,false)&&inside(w.getMaxRange(),s.minRange,s.maxRange)&&((s.minOp.trim().isEmpty()&&s.maxOp.trim().isEmpty())||inside(w.getOrdnancePointCost(null),s.minOp,s.maxOp));
+    return matchesAny(w.getSize().name(),s.sizes)&&matchesAny(w.getPrimaryRoleStr(),s.roles)&&matchesAny(w.isBeam()?"beam":"projectile",s.types)&&faction(w.getWeaponId(),s.factions,false)&&inside(w.getMaxRange(),s.minRange,s.maxRange)&&((s.minOp.trim().isEmpty()&&s.maxOp.trim().isEmpty())||inside(w.getOrdnancePointCost(null),s.minOp,s.maxOp));
   }
   static void apply(Object picker,State state,boolean fighter,RefitScript script) throws Exception {
     Object inner=call(picker,"getInnerPanel"); Object cs=call(inner,"getChildrenCopy"); if(!(cs instanceof List))return; List<?> children=(List<?>)cs;
@@ -139,7 +145,13 @@ public final class FilterMod extends BaseModPlugin {
     script.dirty=false; script.lastList=list; script.lastCount=items.size(); script.lastFirst=first; script.lastLast=last;
     if(items.isEmpty())return;
     Class<?> kind=fighter?FighterWingSpecAPI.class:WeaponSpecAPI.class; List<Object> keep=new ArrayList<Object>();
-    for(Object item:items){Object value=spec(item,kind); if(value==null)return; if(matches(value,state,fighter))keep.add(item);}
+    int maxRange=0,maxOp=0,maxCrew=0;Set<String> roles=new TreeSet<String>(String.CASE_INSENSITIVE_ORDER),ids=new HashSet<String>();
+    for(Object item:items){Object value=spec(item,kind); if(value==null)return;
+      if(fighter){FighterWingSpecAPI f=(FighterWingSpecAPI)value;ids.add(f.getId());if(f.getRoleDesc()!=null&&!f.getRoleDesc().trim().isEmpty())roles.add(f.getRoleDesc().trim());try{maxOp=Math.max(maxOp,(int)Math.ceil(f.getOpCost(null)));}catch(RuntimeException ignored){} if(f.getVariant()!=null&&f.getVariant().getHullSpec()!=null)maxCrew=Math.max(maxCrew,(int)Math.ceil(f.getVariant().getHullSpec().getMinCrew()));}
+      else {WeaponSpecAPI w=(WeaponSpecAPI)value;ids.add(w.getWeaponId());if(w.getPrimaryRoleStr()!=null&&!w.getPrimaryRoleStr().trim().isEmpty())roles.add(w.getPrimaryRoleStr().trim());maxRange=Math.max(maxRange,(int)Math.ceil(w.getMaxRange()));try{maxOp=Math.max(maxOp,(int)Math.ceil(w.getOrdnancePointCost(null)));}catch(RuntimeException ignored){}}
+      if(matches(value,state,fighter))keep.add(item);
+    }
+    script.rangeMaximum=maxRange;script.opMaximum=maxOp;script.crewMaximum=maxCrew;script.listedRoles.clear();script.listedRoles.addAll(roles);script.listedIds.clear();script.listedIds.addAll(ids);
     if(keep.size()==items.size())return; call(list,"clear");for(Object item:keep)call(list,"addItem",item);
     script.lastCount=keep.size(); script.lastFirst=keep.isEmpty()?null:keep.get(0); script.lastLast=keep.isEmpty()?null:keep.get(keep.size()-1);
   }
@@ -153,43 +165,66 @@ public final class FilterMod extends BaseModPlugin {
     TooltipMakerAPI ui=p.createUIElement(190,450,false); ui.addSectionHeading("FILTERS",com.fs.starfarer.api.ui.Alignment.MID,0);
     ui.addPara("Role",3); plugin.roleButton=ui.addButton("Role: All", "role", 170, 20, 1);
     ui.addPara("Faction",3); plugin.factionButton=ui.addButton("Faction: All", "faction", 170, 20, 1);
-    if(!fighter){ui.addPara("Size",3);plugin.sizeButton=ui.addButton("Size: All", "size", 170, 20, 1);ui.addPara("Type",3);plugin.typeButton=ui.addButton("Type: All", "type", 170, 20, 1);plugin.add(ui,"Range min",state.minRange,4);plugin.add(ui,"Range max",state.maxRange,5);}
-    plugin.add(ui,"OP min",state.minOp,6);plugin.add(ui,"OP max",state.maxOp,7);
-    if(fighter){plugin.add(ui,"Crew min",state.minCrew,8);plugin.add(ui,"Crew max",state.maxCrew,9);}
+    if(!fighter){ui.addPara("Size",3);plugin.sizeButton=ui.addButton("Size: All", "size", 170, 20, 1);ui.addPara("Type",3);plugin.typeButton=ui.addButton("Type: All", "type", 170, 20, 1);plugin.addSlider(ui,"Range","range");}
+    plugin.addSlider(ui,"OP cost","op");
+    if(fighter)plugin.addSlider(ui,"Crew per fighter","crew");
     plugin.clear=ui.addButton("CLEAR", "clear", 170, 22, 4); plugin.mainUI=ui; p.addUIElement(ui).inTL(0,0); parent.addComponent(p).rightOfTop(picker,5);return p;
   }
   static final class UI implements CustomUIPanelPlugin {
-    final State s; final boolean fighter; final UIComponentAPI picker; final RefitScript script; final Map<Integer,TextFieldAPI> fields=new LinkedHashMap<Integer,TextFieldAPI>(); ButtonAPI clear, factionButton, roleButton, typeButton, sizeButton; CustomPanelAPI panel; TooltipMakerAPI mainUI, choiceMenu; boolean mainUIVisible=true; String choiceKind; final Map<ButtonAPI,String> choices=new LinkedHashMap<ButtonAPI,String>(); PositionAPI position; String previous="";
+    final State s; final boolean fighter; final UIComponentAPI picker; final RefitScript script; final List<Slider> sliders=new ArrayList<Slider>(); ButtonAPI clear, factionButton, roleButton, typeButton, sizeButton, menuBack, menuAll; CustomPanelAPI panel; TooltipMakerAPI mainUI, choiceMenu; boolean mainUIVisible=true; String choiceKind; final Map<ButtonAPI,String> choices=new LinkedHashMap<ButtonAPI,String>(); PositionAPI position; String previous=""; Slider dragging,activeSlider; boolean draggingMinimum;
     UI(State s,boolean f,UIComponentAPI p,RefitScript script){this.s=s;fighter=f;picker=p;this.script=script;}
-    void add(TooltipMakerAPI ui,String label,String v,int id){ui.addPara(label,3);TextFieldAPI t=ui.addTextField(170,18,"graphics/fonts/victor10.fnt",1);t.setText(v);fields.put(id,t);}
+    void addSlider(TooltipMakerAPI ui,String label,String key){ui.addPara(label,3);UIComponentAPI track=ui.addSpacer(17);LabelAPI values=ui.addPara("0                        0",1);sliders.add(new Slider(key,track,values));}
+    Set<String> selected(String kind){if("faction".equals(kind))return s.factions;if("role".equals(kind))return s.roles;if("type".equals(kind))return s.types;return s.sizes;}
+    String caption(String label,Set<String> values){return label+": "+(values.isEmpty()?"All":values.size()==1?values.iterator().next():values.size()+" selected");}
     public void advance(float amount){
-      if(clear!=null&&clear.isChecked()){clear.setChecked(false);s.clear();for(TextFieldAPI t:fields.values())t.setText("");closeChoiceMenu();}
+      if(clear!=null&&clear.isChecked()){clear.setChecked(false);s.clear();closeChoiceMenu();}
       if(factionButton!=null&&factionButton.isChecked()){factionButton.setChecked(false);openChoiceMenu("faction");}
       if(roleButton!=null&&roleButton.isChecked()){roleButton.setChecked(false);openChoiceMenu("role");}
       if(typeButton!=null&&typeButton.isChecked()){typeButton.setChecked(false);openChoiceMenu("type");}
       if(sizeButton!=null&&sizeButton.isChecked()){sizeButton.setChecked(false);openChoiceMenu("size");}
-      for(Map.Entry<ButtonAPI,String> e:new ArrayList<Map.Entry<ButtonAPI,String>>(choices.entrySet()))if(e.getKey().isChecked()){String choice=e.getValue();if(!"__BACK__".equals(choice)){if("faction".equals(choiceKind))s.faction=choice;else if("role".equals(choiceKind))s.role=choice;else if("type".equals(choiceKind))s.type=choice;else if("size".equals(choiceKind))s.size=choice;}closeChoiceMenu();break;}
-      if(factionButton!=null){FactionAPI f=s.faction.isEmpty()?null:Global.getSector().getFaction(s.faction);factionButton.setText(f==null?"Faction: All":f.getDisplayName());}
-      if(roleButton!=null)roleButton.setText(s.role.isEmpty()?"Role: All":s.role);if(sizeButton!=null)sizeButton.setText(s.size.isEmpty()?"Size: All":s.size);if(typeButton!=null)typeButton.setText(s.type.isEmpty()?"Type: All":s.type);
-      if(!fighter){s.minRange=value(4);s.maxRange=value(5);}s.minOp=value(6);s.maxOp=value(7);if(fighter){s.minCrew=value(8);s.maxCrew=value(9);}
-      String now;StringBuilder b=new StringBuilder(s.faction).append('\u0001').append(s.role).append('\u0001').append(s.type).append('\u0001').append(s.size).append('\u0001');for(TextFieldAPI t:fields.values())b.append(t.getText()).append('\u0001');now=b.toString();
+      if(choiceMenu!=null){if(menuBack!=null&&menuBack.isChecked()){menuBack.setChecked(false);closeChoiceMenu();}else if(menuAll!=null&&menuAll.isChecked()){menuAll.setChecked(false);selected(choiceKind).clear();for(ButtonAPI button:choices.keySet())button.setChecked(false);}else{Set<String> active=selected(choiceKind);for(Map.Entry<ButtonAPI,String> e:choices.entrySet()){if(e.getKey().isChecked())active.add(e.getValue());else active.remove(e.getValue());}}}
+      if(factionButton!=null){if(s.factions.size()==1){FactionAPI f=Global.getSector().getFaction(s.factions.iterator().next());factionButton.setText(f==null?caption("Faction",s.factions):f.getDisplayName());}else factionButton.setText(caption("Faction",s.factions));}
+      if(roleButton!=null)roleButton.setText(caption("Role",s.roles));if(sizeButton!=null)sizeButton.setText(caption("Size",s.sizes));if(typeButton!=null)typeButton.setText(caption("Type",s.types));
+      for(Slider slider:sliders)slider.updateLabel();
+      String now=s.factions+"|"+s.roles+"|"+s.types+"|"+s.sizes+"|"+s.minRange+"|"+s.maxRange+"|"+s.minOp+"|"+s.maxOp+"|"+s.minCrew+"|"+s.maxCrew;
       if(!now.equals(previous)){previous=now;script.dirty=true;try{call(picker,"notifyFilterChanged");}catch(Exception e){Global.getLogger(FilterMod.class).warn("Unable to refresh refit filters",e);}}
     }
-    String value(int i){TextFieldAPI t=fields.get(i);return t==null?"":t.getText();}
-    void closeChoiceMenu(){if(choiceMenu!=null){removeUIElement(panel,choiceMenu);choiceMenu=null;}if(!mainUIVisible){panel.addUIElement(mainUI).inTL(0,0);mainUIVisible=true;}choices.clear();choiceKind=null;}
+    void closeChoiceMenu(){if(choiceMenu!=null){removeUIElement(panel,choiceMenu);choiceMenu=null;}if(!mainUIVisible){panel.addUIElement(mainUI).inTL(0,0);mainUIVisible=true;}choices.clear();choiceKind=null;menuBack=null;menuAll=null;}
     void openChoiceMenu(String kind){try{
       if(choiceMenu!=null)closeChoiceMenu(); choiceKind=kind;
       Map<String,String> options=new LinkedHashMap<String,String>();
-      if("faction".equals(kind))options.putAll(availableFactions(picker,fighter));
+      if("faction".equals(kind))options.putAll(availableFactions(picker,fighter,script));
       else if("size".equals(kind)){options.put("Small","SMALL");options.put("Medium","MEDIUM");options.put("Large","LARGE");}
       else if("type".equals(kind)){options.put("Projectile","projectile");options.put("Beam","beam");}
-      else if("role".equals(kind)){for(String role:availableRoles(picker,fighter))options.put(role,role);}
+      else if("role".equals(kind)){for(String role:script.listedRoles)options.put(role,role);}
       removeUIElement(panel,mainUI);mainUIVisible=false;choiceMenu=panel.createUIElement(185,440,true);choiceMenu.addSectionHeading("SELECT "+kind.toUpperCase(Locale.ROOT),Alignment.MID,0);
-      choices.put(choiceMenu.addButton("Back", "back", 168, 20, 2),"__BACK__"); choices.put(choiceMenu.addButton("All", "all", 168, 20, 2),"");
-      for(Map.Entry<String,String> e:options.entrySet())choices.put(choiceMenu.addButton(e.getKey(),e.getValue(),168,20,2),e.getValue());
+      menuBack=choiceMenu.addButton("Done", "back", 168, 20, 2);menuAll=choiceMenu.addButton("Select all", "all", 168, 20, 2);
+      for(Map.Entry<String,String> e:options.entrySet()){ButtonAPI button=choiceMenu.addAreaCheckbox(e.getKey(),e.getValue(),Global.getSettings().getBasePlayerColor(),Global.getSettings().getBasePlayerColor().darker().darker(),Global.getSettings().getBasePlayerColor(),168,20,2);button.setChecked(selected(kind).contains(e.getValue()));choices.put(button,e.getValue());}
       if(options.isEmpty())choiceMenu.addPara("No options available",4);panel.addUIElement(choiceMenu).inTL(2,2);
     }catch(Exception e){Global.getLogger(FilterMod.class).warn("Unable to list filter options",e);closeChoiceMenu();}}
-    public void positionChanged(PositionAPI p){position=p;} public void renderBelow(float a){if(position==null)return; GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS); GL11.glDisable(GL11.GL_TEXTURE_2D); GL11.glEnable(GL11.GL_BLEND); GL11.glBlendFunc(GL11.GL_SRC_ALPHA,GL11.GL_ONE_MINUS_SRC_ALPHA); GL11.glColor4f(0.01f,0.04f,0.06f,0.96f*a); GL11.glBegin(GL11.GL_QUADS); float x=position.getX(),y=position.getY(),w=position.getWidth(),h=position.getHeight(); GL11.glVertex2f(x,y);GL11.glVertex2f(x+w,y);GL11.glVertex2f(x+w,y+h);GL11.glVertex2f(x,y+h);GL11.glEnd();GL11.glPopAttrib();} public void render(float a){} public void processInput(List<InputEventAPI> events){for(InputEventAPI e:events)if(e.isMouseDownEvent())for(TextFieldAPI t:fields.values())if(t.getPosition().containsEvent(e)){t.grabFocus();break;}} public void buttonPressed(Object id){}
+    final class Slider {
+      final String key; final UIComponentAPI track; final LabelAPI values;
+      Slider(String key,UIComponentAPI track,LabelAPI values){this.key=key;this.track=track;this.values=values;}
+      int maximum(){return "range".equals(key)?script.rangeMaximum:"op".equals(key)?script.opMaximum:script.crewMaximum;}
+      String minText(){return "range".equals(key)?s.minRange:"op".equals(key)?s.minOp:s.minCrew;}
+      String maxText(){return "range".equals(key)?s.maxRange:"op".equals(key)?s.maxOp:s.maxCrew;}
+      int parse(String text,int fallback){try{return text.isEmpty()?fallback:Math.max(0,Integer.parseInt(text));}catch(NumberFormatException e){return fallback;}}
+      int minimum(){return parse(minText(),0);} int upper(){return parse(maxText(),maximum());}
+      void setMinimum(int value){String v=value<=0?"":Integer.toString(value);if("range".equals(key))s.minRange=v;else if("op".equals(key))s.minOp=v;else s.minCrew=v;}
+      void setUpper(int value){String v=value>=maximum()?"":Integer.toString(value);if("range".equals(key))s.maxRange=v;else if("op".equals(key))s.maxOp=v;else s.maxCrew=v;}
+      float left(){return position.getX()+13f;} float width(){return 160f;} float centerY(){return track.getPosition().getY()+track.getPosition().getHeight()/2f;}
+      float xFor(int n){int max=maximum();return left()+(max<=0?0f:Math.min(1f,(float)n/max))*width();}
+      String spaces(int n){char[] c=new char[Math.max(0,Math.min(50,n))];Arrays.fill(c,' ');return new String(c);}
+      void updateLabel(){String lo=Integer.toString(minimum()),hi=Integer.toString(upper());float unit=Math.max(1f,values.computeTextWidth(" "));int leftPad=Math.round((xFor(minimum())-left())/unit);int between=Math.round((xFor(upper())-xFor(minimum())-values.computeTextWidth(lo))/unit);values.setText(spaces(leftPad)+lo+(between<1?" / ":spaces(between))+hi);}
+      void moveValue(int value,boolean minHandle){int max=maximum();value=Math.max(0,Math.min(max,value));if(minHandle)setMinimum(Math.min(value,Math.min(upper(),max)));else setUpper(Math.max(value,Math.min(minimum(),max)));}
+      void move(int x,boolean minHandle){moveValue(sliderValue((x-left())/width(),maximum()),minHandle);}
+      void draw(float alpha){float x1=left(),x2=x1+width(),y=centerY(),low=xFor(minimum()),high=xFor(upper());GL11.glColor4f(.16f,.34f,.40f,.9f*alpha);GL11.glRectf(x1,y-2,x2,y+2);GL11.glColor4f(.12f,.69f,.85f,alpha);GL11.glRectf(low,y-3,high,y+3);GL11.glColor4f(.75f,.92f,.98f,alpha);GL11.glRectf(low-4,y-7,low+4,y+7);GL11.glRectf(high-4,y-7,high+4,y+7);}
+    }
+    public void positionChanged(PositionAPI p){position=p;}
+    public void renderBelow(float a){if(position==null)return; GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS); GL11.glDisable(GL11.GL_TEXTURE_2D); GL11.glEnable(GL11.GL_BLEND); GL11.glBlendFunc(GL11.GL_SRC_ALPHA,GL11.GL_ONE_MINUS_SRC_ALPHA); GL11.glColor4f(0.01f,0.04f,0.06f,0.96f*a); GL11.glRectf(position.getX(),position.getY(),position.getX()+position.getWidth(),position.getY()+position.getHeight());GL11.glPopAttrib();}
+    public void render(float a){if(!mainUIVisible||position==null)return;GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);GL11.glDisable(GL11.GL_TEXTURE_2D);GL11.glEnable(GL11.GL_BLEND);GL11.glBlendFunc(GL11.GL_SRC_ALPHA,GL11.GL_ONE_MINUS_SRC_ALPHA);for(Slider slider:sliders)slider.draw(a);GL11.glPopAttrib();}
+    public void processInput(List<InputEventAPI> events){if(!mainUIVisible||position==null)return;for(InputEventAPI e:events){if(e.isConsumed())continue;if(e.isLMBDownEvent()){for(Slider slider:sliders){if(e.getX()>=slider.left()-7&&e.getX()<=slider.left()+slider.width()+7&&Math.abs(e.getY()-slider.centerY())<=11){dragging=slider;activeSlider=slider;draggingMinimum=Math.abs(e.getX()-slider.xFor(slider.minimum()))<=Math.abs(e.getX()-slider.xFor(slider.upper()));slider.move(e.getX(),draggingMinimum);e.consume();break;}}}else if(dragging!=null&&(e.isMouseMoveEvent()||e.isLMBUpEvent())){dragging.move(e.getX(),draggingMinimum);if(e.isLMBUpEvent())dragging=null;e.consume();}else if(activeSlider!=null&&e.isKeyDownEvent()&&(e.getEventValue()==Keyboard.KEY_LEFT||e.getEventValue()==Keyboard.KEY_RIGHT)){int step=e.isShiftDown()?10:1;int current=draggingMinimum?activeSlider.minimum():activeSlider.upper();activeSlider.moveValue(current+(e.getEventValue()==Keyboard.KEY_LEFT?-step:step),draggingMinimum);e.consume();}}}
+    public void buttonPressed(Object id){}
   }
 }
 
