@@ -20,7 +20,8 @@ public class FilterLogicTest {
   public static class Tooltip { WeaponSpecAPI spec; Tooltip(WeaponSpecAPI s){spec=s;} }
   public static class FighterItem { final FighterTooltip tooltip; FighterItem(FighterWingSpecAPI spec){tooltip=new FighterTooltip(spec);} public FighterTooltip getTooltip(){return tooltip;} }
   public static class FighterTooltip { FighterWingSpecAPI spec; FighterTooltip(FighterWingSpecAPI s){spec=s;} }
-  static WeaponSpecAPI weapon(final float range){
+  static WeaponSpecAPI weapon(final float range){return weapon(range,false);}
+  static WeaponSpecAPI weapon(final float range,final boolean beam){
     return (WeaponSpecAPI)Proxy.newProxyInstance(WeaponSpecAPI.class.getClassLoader(),new Class<?>[]{WeaponSpecAPI.class},(p,m,a)->{
       switch(m.getName()){
         case "getMaxRange": return range;
@@ -28,7 +29,7 @@ public class FilterLogicTest {
         case "getPrimaryRoleStr": return "Anti Shield";
         case "getWeaponId": return "test"+range;
         case "getOrdnancePointCost": return range==450f?3f:range==700f?6f:10f;
-        case "isBeam": return false;
+        case "isBeam": return beam;
         default: if(m.getReturnType()==boolean.class)return false; if(m.getReturnType()==float.class)return 0f; if(m.getReturnType()==int.class)return 0; return null;
       }
     });
@@ -87,6 +88,7 @@ public class FilterLogicTest {
     require(picker.inner.items.items.equals(Arrays.<Object>asList(boundaryWeapon,longWeapon)),"700 minimum should keep 700 and above");
     require(script.rangeMaximum==900&&script.opMaximum==10,"sliders must use the maximum of the vanilla picker before our filters");
     require(script.listedSizes.equals(new HashSet<String>(Arrays.asList("MEDIUM"))),"size choices must contain only available sizes");
+    require(script.listedTypes.equals(new HashSet<String>(Arrays.asList("projectile"))),"type choices must exclude beam when no matching weapon is a beam");
     FilterMod.apply(picker,state,false,script); require(picker.inner.items.items.size()==2,"unchanged list must remain stable");
     // Simulate the game rebuilding its original list after changing a filter.
     picker.inner.items.items.clear();picker.inner.items.items.addAll(Arrays.<Object>asList(shortWeapon,boundaryWeapon,longWeapon));
@@ -101,6 +103,12 @@ public class FilterLogicTest {
     require(!FilterMod.matchesAny("Heavy Fighter",new HashSet<String>(Arrays.asList("Fighter"))),"specific fighter roles should not match other role labels");
     state.clear();require(state.minRange.isEmpty()&&state.maxRange.isEmpty()&&state.factions.isEmpty()&&state.roles.isEmpty(),"clear resets state");
     require(FilterMod.inside(800,"800","900")&&FilterMod.inside(900,"800","900")&&!FilterMod.inside(901,"800","900"),"range bounds must be inclusive");
+    Picker mixed=new Picker();FilterMod.State mixedState=new FilterMod.State();FilterMod.RefitScript mixedScript=new FilterMod.RefitScript();
+    mixed.inner.items.items.add(new Item(weapon(500,false)));mixed.inner.items.items.add(new Item(weapon(500,true)));mixedState.types.add("projectile");FilterMod.apply(mixed,mixedState,false,mixedScript);
+    require(mixed.inner.items.items.size()==1&&mixedScript.listedTypes.contains("beam")&&mixedScript.listedTypes.contains("projectile"),"type choices must retain matching alternatives while the type filter is active");
+    Picker limited=new Picker();FilterMod.State limitedState=new FilterMod.State();FilterMod.RefitScript limitedScript=new FilterMod.RefitScript();
+    limited.inner.items.items.add(new Item(weapon(500,false)));limited.inner.items.items.add(new Item(weapon(900,true)));limitedState.maxRange="600";FilterMod.apply(limited,limitedState,false,limitedScript);
+    require(limitedScript.listedTypes.equals(new HashSet<String>(Arrays.asList("projectile"))),"other active filters must limit available type choices");
     require(FilterMod.sliderValue(0f,1000)==0&&FilterMod.sliderValue(.5f,1000)==500&&FilterMod.sliderValue(2f,1000)==1000,"slider positions must map and clamp to current maximum");
     require("Common".equals(FilterMod.manufacturerKey(" Common ")),"manufacturer should be the equipment design type");
     require("Common / unknown".equals(FilterMod.manufacturerKey(null)),"missing manufacturer must remain identifiable");

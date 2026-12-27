@@ -27,7 +27,7 @@ public final class FilterMod extends BaseModPlugin {
     final State weapons = new State(), fighters = new State();
     Object lastPicker; CustomPanelAPI panel; UIPanelAPI parent; boolean inRefit; long nextCheck;
     Object lastList, lastFirst, lastLast; int lastCount=-1; boolean dirty=true;
-    int rangeMaximum, opMaximum, crewMaximum; final Set<String> listedRoles=new TreeSet<String>(String.CASE_INSENSITIVE_ORDER); final Set<String> listedSizes=new HashSet<String>(); final Set<String> listedIds=new HashSet<String>();
+    int rangeMaximum, opMaximum, crewMaximum; final Set<String> listedRoles=new TreeSet<String>(String.CASE_INSENSITIVE_ORDER); final Set<String> listedSizes=new HashSet<String>(),listedTypes=new HashSet<String>(); final Set<String> listedIds=new HashSet<String>();
     public boolean isDone(){ return false; }
     public boolean runWhilePaused(){ return true; }
     public void advance(float amount){
@@ -43,7 +43,7 @@ public final class FilterMod extends BaseModPlugin {
         Object picker=find(core,"getPickedWeaponSpec",new IdentityHashMap<Object,Boolean>(),0); boolean fighter=false;
         if(picker==null){ picker=find(core,"getPickedFighterSpec",new IdentityHashMap<Object,Boolean>(),0); fighter=true; }
         if(picker==null){lastPicker=null; lastList=null; if(panel!=null && parent!=null){parent.removeComponent(panel);} panel=null; parent=null; return;}
-        if(picker!=lastPicker){ if(panel!=null && parent!=null) parent.removeComponent(panel); parent=(UIPanelAPI)core; lastPicker=picker; lastList=null; dirty=true; rangeMaximum=opMaximum=crewMaximum=0;listedRoles.clear();listedSizes.clear();listedIds.clear();panel=makePanel((UIComponentAPI)picker,fighter?fighters:weapons,fighter,parent,this); }
+        if(picker!=lastPicker){ if(panel!=null && parent!=null) parent.removeComponent(panel); parent=(UIPanelAPI)core; lastPicker=picker; lastList=null; dirty=true; rangeMaximum=opMaximum=crewMaximum=0;listedRoles.clear();listedSizes.clear();listedTypes.clear();listedIds.clear();panel=makePanel((UIComponentAPI)picker,fighter?fighters:weapons,fighter,parent,this); }
         apply(picker, fighter?fighters:weapons, fighter,this);
       } catch(Throwable e){ Global.getLogger(FilterMod.class).warn("Refit filter integration unavailable",e); lastPicker=null; nextCheck=System.nanoTime()+10000000000L; }
     }
@@ -135,13 +135,13 @@ public final class FilterMod extends BaseModPlugin {
     script.dirty=false; script.lastList=list; script.lastCount=items.size(); script.lastFirst=first; script.lastLast=last;
     if(items.isEmpty())return;
     Class<?> kind=fighter?FighterWingSpecAPI.class:WeaponSpecAPI.class; List<Object> keep=new ArrayList<Object>();
-    int maxRange=0,maxOp=0,maxCrew=0;Set<String> roles=new TreeSet<String>(String.CASE_INSENSITIVE_ORDER),sizes=new HashSet<String>(),ids=new HashSet<String>();
+    int maxRange=0,maxOp=0,maxCrew=0;Set<String> roles=new TreeSet<String>(String.CASE_INSENSITIVE_ORDER),sizes=new HashSet<String>(),types=new HashSet<String>(),ids=new HashSet<String>();
     for(Object item:items){Object value=spec(item,kind); if(value==null)return;
       if(fighter){FighterWingSpecAPI f=(FighterWingSpecAPI)value;if(matches(value,state,true,"faction"))ids.add(f.getId());if(matches(value,state,true,"role")&&f.getRoleDesc()!=null&&!f.getRoleDesc().trim().isEmpty())roles.add(f.getRoleDesc().trim());maxRange=Math.max(maxRange,(int)Math.ceil(f.getRange()));try{maxOp=Math.max(maxOp,(int)Math.ceil(f.getOpCost(null)));}catch(RuntimeException ignored){} if(f.getVariant()!=null&&f.getVariant().getHullSpec()!=null)maxCrew=Math.max(maxCrew,(int)Math.ceil(f.getVariant().getHullSpec().getMinCrew()));}
-      else {WeaponSpecAPI w=(WeaponSpecAPI)value;if(matches(value,state,false,"faction"))ids.add(w.getWeaponId());if(matches(value,state,false,"size")&&w.getSize()!=null)sizes.add(w.getSize().name());if(matches(value,state,false,"role")&&w.getPrimaryRoleStr()!=null&&!w.getPrimaryRoleStr().trim().isEmpty())roles.add(w.getPrimaryRoleStr().trim());maxRange=Math.max(maxRange,(int)Math.ceil(w.getMaxRange()));try{maxOp=Math.max(maxOp,(int)Math.ceil(w.getOrdnancePointCost(null)));}catch(RuntimeException ignored){}}
+      else {WeaponSpecAPI w=(WeaponSpecAPI)value;if(matches(value,state,false,"faction"))ids.add(w.getWeaponId());if(matches(value,state,false,"size")&&w.getSize()!=null)sizes.add(w.getSize().name());if(matches(value,state,false,"type"))types.add(w.isBeam()?"beam":"projectile");if(matches(value,state,false,"role")&&w.getPrimaryRoleStr()!=null&&!w.getPrimaryRoleStr().trim().isEmpty())roles.add(w.getPrimaryRoleStr().trim());maxRange=Math.max(maxRange,(int)Math.ceil(w.getMaxRange()));try{maxOp=Math.max(maxOp,(int)Math.ceil(w.getOrdnancePointCost(null)));}catch(RuntimeException ignored){}}
       if(matches(value,state,fighter))keep.add(item);
     }
-    script.rangeMaximum=maxRange;script.opMaximum=maxOp;script.crewMaximum=maxCrew;script.listedRoles.clear();script.listedRoles.addAll(roles);script.listedSizes.clear();script.listedSizes.addAll(sizes);script.listedIds.clear();script.listedIds.addAll(ids);
+    script.rangeMaximum=maxRange;script.opMaximum=maxOp;script.crewMaximum=maxCrew;script.listedRoles.clear();script.listedRoles.addAll(roles);script.listedSizes.clear();script.listedSizes.addAll(sizes);script.listedTypes.clear();script.listedTypes.addAll(types);script.listedIds.clear();script.listedIds.addAll(ids);
     if(keep.size()==items.size())return; call(list,"clear");for(Object item:keep)call(list,"addItem",item);
     script.lastCount=keep.size(); script.lastFirst=keep.isEmpty()?null:keep.get(0); script.lastLast=keep.isEmpty()?null:keep.get(keep.size()-1);
   }
@@ -186,7 +186,7 @@ public final class FilterMod extends BaseModPlugin {
       Map<String,String> options=new LinkedHashMap<String,String>();
       if("faction".equals(kind))options.putAll(availableFactions(picker,fighter,script,s));
       else if("size".equals(kind)){if(script.listedSizes.contains("SMALL"))options.put("Small","SMALL");if(script.listedSizes.contains("MEDIUM"))options.put("Medium","MEDIUM");if(script.listedSizes.contains("LARGE"))options.put("Large","LARGE");}
-      else if("type".equals(kind)){options.put("Projectile","projectile");options.put("Beam","beam");}
+      else if("type".equals(kind)){if(script.listedTypes.contains("projectile"))options.put("Projectile","projectile");if(script.listedTypes.contains("beam"))options.put("Beam","beam");}
       else if("role".equals(kind)){for(String role:script.listedRoles)options.put(role,role);}
       removeUIElement(panel,mainUI);mainUIVisible=false;choiceMenu=panel.createUIElement(185,440,true);choiceMenu.addSectionHeading("SELECT "+("faction".equals(kind)?"MANUFACTURER":kind.toUpperCase(Locale.ROOT)),Alignment.MID,0);
       menuBack=choiceMenu.addButton("Done", "back", 168, 20, 2);menuAll=choiceMenu.addButton("Select all", "all", 168, 20, 2);
