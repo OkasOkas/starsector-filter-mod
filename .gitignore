@@ -1,0 +1,6 @@
+/build/
+/jars/*.jar
+/.idea/
+*.iml
+/Modding and UI Research.md
+/Starsector Filter Mod.md
