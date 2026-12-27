@@ -1,0 +1,43 @@
+package starsector.refitfilters;
+
+import com.fs.starfarer.api.loading.WeaponSpecAPI;
+import com.fs.starfarer.api.combat.WeaponAPI;
+import java.lang.reflect.Proxy;
+import java.util.*;
+
+public class FilterLogicTest {
+  public static class Picker { final Inner inner = new Inner(); public Inner getInnerPanel(){return inner;} }
+  public static class Inner { final Controls controls=new Controls(); final Items items=new Items(); public List<Object> getChildrenCopy(){return Arrays.<Object>asList(controls,items);} }
+  public static class Controls { public void addItem(Object o){} }
+  public static class Items { final List<Object> items=new ArrayList<Object>(); public List<Object> getItems(){return items;} public void clear(){items.clear();} public void addItem(Object item){items.add(item);} }
+  public static class Item { final Tooltip tooltip; Item(WeaponSpecAPI spec){tooltip=new Tooltip(spec);} public Tooltip getTooltip(){return tooltip;} }
+  public static class Tooltip { WeaponSpecAPI spec; Tooltip(WeaponSpecAPI s){spec=s;} }
+  static WeaponSpecAPI weapon(final float range){
+    return (WeaponSpecAPI)Proxy.newProxyInstance(WeaponSpecAPI.class.getClassLoader(),new Class<?>[]{WeaponSpecAPI.class},(p,m,a)->{
+      switch(m.getName()){
+        case "getMaxRange": return range;
+        case "getSize": return WeaponAPI.WeaponSize.MEDIUM;
+        case "getPrimaryRoleStr": return "Anti Shield";
+        case "getWeaponId": return "test"+range;
+        case "isBeam": return false;
+        default: if(m.getReturnType()==boolean.class)return false; if(m.getReturnType()==float.class)return 0f; if(m.getReturnType()==int.class)return 0; return null;
+      }
+    });
+  }
+  static void require(boolean result,String message){if(!result)throw new AssertionError(message);}
+  public static void main(String[] args) throws Exception {
+    FilterMod.State state=new FilterMod.State(); FilterMod.RefitScript script=new FilterMod.RefitScript(); Picker picker=new Picker();
+    Item shortWeapon=new Item(weapon(450)), boundaryWeapon=new Item(weapon(700)), longWeapon=new Item(weapon(900));
+    picker.inner.items.items.addAll(Arrays.<Object>asList(shortWeapon,boundaryWeapon,longWeapon));
+    state.minRange="700"; FilterMod.apply(picker,state,false,script);
+    require(picker.inner.items.items.equals(Arrays.<Object>asList(boundaryWeapon,longWeapon)),"700 minimum should keep 700 and above");
+    FilterMod.apply(picker,state,false,script); require(picker.inner.items.items.size()==2,"unchanged list must remain stable");
+    // Simulate the game rebuilding its original list after changing a filter.
+    picker.inner.items.items.clear();picker.inner.items.items.addAll(Arrays.<Object>asList(shortWeapon,boundaryWeapon,longWeapon));
+    state.minRange="";state.maxRange="700";script.dirty=true;FilterMod.apply(picker,state,false,script);
+    require(picker.inner.items.items.equals(Arrays.<Object>asList(shortWeapon,boundaryWeapon)),"700 maximum should include 700");
+    state.clear();require(state.minRange.isEmpty()&&state.maxRange.isEmpty()&&state.faction.isEmpty(),"clear resets state");
+    require(FilterMod.inside(800,"800","900")&&FilterMod.inside(900,"800","900")&&!FilterMod.inside(901,"800","900"),"range bounds must be inclusive");
+    System.out.println("Filter logic tests passed");
+  }
+}

@@ -1,10 +1,13 @@
-# Starsector Filter Mod — experimental prototype
+# Starsector Filter Mod
 
-Target: Starsector 0.98a-RC8. Built against the local game API with Java 8 bytecode. No helper mod dependency is declared.
+Experimental refit screen filters for Starsector 0.98a-RC8. The integration is under development and has not yet been verified in-game after the latest changes.
 
-This is an untested prototype, not a finished release. It uses reflection into the vanilla picker, based on the public CC0 filter integration approach in Sztarek's Refit Filters Weapon Class fork (https://github.com/Sztarek/starsector-refit-filter-mod), itself based on Starficz's Refit Filters. It must be validated in game before normal use.
+The faction list is built from the currently listed equipment, player cargo, and accessible storage at the current market. Faction membership uses factions' known-equipment lists; these can overlap and do not necessarily identify the item's original creator or exclusive faction.
 
-Current controls use text entry rather than the requested finished dropdowns. Range and OP are inclusive min/max; blank means unbounded. Crew reads hull minimum crew per fighter. The faction text filter checks faction known-item sets; these overlap and are not a definitive item origin. Weapon range uses the spec range. Equipment OP uses API calls without ship-specific stats and must be verified. The role/type classifiers are basic string matching. The world-return reset, panel position, text focus, filter refresh, modified stats and compatibility have not been tested. No assurance is made that the panel or filters work correctly.
+Weapon range and OP fields are inclusive; blank minimum and maximum mean no lower and upper limit. Fighter crew currently uses the hull's minimum crew per fighter. Weapon range uses the base specification; OP does not yet incorporate ship-specific bonuses. Further in-game work is needed to validate panel placement, keyboard input, vanilla list restoration, and menu lifecycle.
 
-Build: compile `src` for Java 8 with starfarer.api.jar, starfarer_obf.jar, lwjgl.jar and log4j on the classpath; place compiled classes into `jars/StarsectorFilterMod.jar`. The file is already compiled against the user's installed API.
+## Build
 
+Install a JDK with `javac` and `jar` on PATH. Run `powershell -ExecutionPolicy Bypass -File .\build.ps1 -StarsectorPath "E:\SSD Games\Starsector"`. Change the path if needed. Compiled files and the JAR are generated locally and excluded from Git.
+
+Picker integration is informed by the CC0 filter code in [Refit Filters Weapon Class](https://github.com/Sztarek/starsector-refit-filter-mod), based on Starficz's Refit Filters. No third-party runtime library is currently required.
