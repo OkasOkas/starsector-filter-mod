@@ -2,10 +2,8 @@ package starsector.refitfilters;
 
 import com.fs.starfarer.api.BaseModPlugin;
 import com.fs.starfarer.api.Global;
-import com.fs.starfarer.api.ModSpecAPI;
 import com.fs.starfarer.api.EveryFrameScript;
 import com.fs.starfarer.api.campaign.CoreUITabId;
-import com.fs.starfarer.api.campaign.FactionAPI;
 import com.fs.starfarer.api.campaign.CustomUIPanelPlugin;
 import com.fs.starfarer.api.input.InputEventAPI;
 import com.fs.starfarer.api.loading.WeaponSpecAPI;
@@ -93,24 +91,16 @@ public final class FilterMod extends BaseModPlugin {
   static int sliderValue(float fraction,int maximum){return Math.round(Math.max(0f,Math.min(1f,fraction))*Math.max(0,maximum));}
   static boolean chooseMinimumHandle(float low,float high,int startX,int currentX){if(Math.abs(low-high)<1f&&currentX!=startX)return currentX<startX;return Math.abs(startX-low)<Math.abs(startX-high);}
   static boolean matchesAny(String value,Set<String> filters){if(filters.isEmpty())return true;for(String filter:filters)if(value!=null&&value.equalsIgnoreCase(filter))return true;return false;}
-  static final String COMMON_FACTION="__common_unknown__";
-  static boolean originHint(String itemId,String factionId,String factionName,String design,String modId,String modName){
-    String f=factionId==null?"":factionId.toLowerCase(Locale.ROOT), item=itemId==null?"":itemId.toLowerCase(Locale.ROOT);
-    if(f.length()<3)return false;
-    if(item.startsWith(f+"_")||item.startsWith(f+"-")||item.startsWith(f+"."))return true;
-    if(modId!=null&&modId.equalsIgnoreCase(f))return true;
-    String name=factionName==null?"":factionName.trim();
-    if(name.length()>=4&&((design!=null&&design.equalsIgnoreCase(name))||(modName!=null&&modName.equalsIgnoreCase(name))))return true;
-    return false;
-  }
+  static final String COMMON_FACTION="Common / unknown";
+  static String manufacturerKey(String design){return design==null||design.trim().isEmpty()?COMMON_FACTION:design.trim();}
   static Set<String> itemFactions(String id,State state,boolean fighter){
     String key=(fighter?"f:":"w:")+id;Set<String> cached=state.factionCache.get(key);if(cached!=null)return cached;
     Set<String> result=new HashSet<String>();try{
-      String design;ModSpecAPI source;
-      if(fighter){FighterWingSpecAPI spec=Global.getSettings().getFighterWingSpec(id);source=spec.getSourceMod();design=spec.getVariant()==null||spec.getVariant().getHullSpec()==null?null:spec.getVariant().getHullSpec().getManufacturer();}
-      else {WeaponSpecAPI spec=Global.getSettings().getWeaponSpec(id);source=spec.getSourceMod();design=spec.getManufacturer();}
-      for(FactionAPI f:Global.getSector().getAllFactions())if(!f.isPlayerFaction()&&originHint(id,f.getId(),f.getDisplayName(),design,source==null?null:source.getId(),source==null?null:source.getName()))result.add(f.getId());
-    }catch(RuntimeException e){Global.getLogger(FilterMod.class).warn("Unable to identify equipment faction: "+id,e);}
+      String design;
+      if(fighter){FighterWingSpecAPI spec=Global.getSettings().getFighterWingSpec(id);design=spec.getVariant()==null||spec.getVariant().getHullSpec()==null?null:spec.getVariant().getHullSpec().getManufacturer();}
+      else {WeaponSpecAPI spec=Global.getSettings().getWeaponSpec(id);design=spec.getManufacturer();}
+      result.add(manufacturerKey(design));
+    }catch(RuntimeException e){Global.getLogger(FilterMod.class).warn("Unable to identify equipment manufacturer: "+id,e);}
     if(result.isEmpty())result.add(COMMON_FACTION);state.factionCache.put(key,result);return result;
   }
   static boolean faction(String id,State state,boolean fighter){
@@ -122,14 +112,14 @@ public final class FilterMod extends BaseModPlugin {
   static Map<String,String> availableFactions(Object picker,boolean fighter,RefitScript script,State state) throws Exception {
     Set<String> factionIds=new HashSet<String>();for(String id:script.listedIds)factionIds.addAll(itemFactions(id,state,fighter));
     Map<String,String> options=new TreeMap<String,String>(String.CASE_INSENSITIVE_ORDER);
-    if(factionIds.contains(COMMON_FACTION))options.put("Common / unknown",COMMON_FACTION);
-    for(FactionAPI faction:Global.getSector().getAllFactions())if(factionIds.contains(faction.getId())){String name=faction.getDisplayName();if(options.containsKey(name))name=name+" ["+faction.getId()+"]";options.put(name,faction.getId());}
+    for(String manufacturer:factionIds)options.put(manufacturer,manufacturer);
     return options;
   }
   static boolean matches(Object o,State s,boolean fighter){return matches(o,s,fighter,"");}
   static boolean matches(Object o,State s,boolean fighter,String ignore){
     if(fighter){ FighterWingSpecAPI f=(FighterWingSpecAPI)o;
       if((!"role".equals(ignore)&&!matchesAny(f.getRoleDesc(),s.roles))||(!"faction".equals(ignore)&&!faction(f.getId(),s,true)))return false;
+      if(!inside(f.getRange(),s.minRange,s.maxRange))return false;
       if((!s.minOp.trim().isEmpty()||!s.maxOp.trim().isEmpty())&&!inside(f.getOpCost(null),s.minOp,s.maxOp))return false;
       if(!s.minCrew.trim().isEmpty()||!s.maxCrew.trim().isEmpty()){if(f.getVariant()==null||f.getVariant().getHullSpec()==null)return false; if(!inside(f.getVariant().getHullSpec().getMinCrew(),s.minCrew,s.maxCrew))return false;} return true;
     }
@@ -147,7 +137,7 @@ public final class FilterMod extends BaseModPlugin {
     Class<?> kind=fighter?FighterWingSpecAPI.class:WeaponSpecAPI.class; List<Object> keep=new ArrayList<Object>();
     int maxRange=0,maxOp=0,maxCrew=0;Set<String> roles=new TreeSet<String>(String.CASE_INSENSITIVE_ORDER),sizes=new HashSet<String>(),ids=new HashSet<String>();
     for(Object item:items){Object value=spec(item,kind); if(value==null)return;
-      if(fighter){FighterWingSpecAPI f=(FighterWingSpecAPI)value;if(matches(value,state,true,"faction"))ids.add(f.getId());if(matches(value,state,true,"role")&&f.getRoleDesc()!=null&&!f.getRoleDesc().trim().isEmpty())roles.add(f.getRoleDesc().trim());try{maxOp=Math.max(maxOp,(int)Math.ceil(f.getOpCost(null)));}catch(RuntimeException ignored){} if(f.getVariant()!=null&&f.getVariant().getHullSpec()!=null)maxCrew=Math.max(maxCrew,(int)Math.ceil(f.getVariant().getHullSpec().getMinCrew()));}
+      if(fighter){FighterWingSpecAPI f=(FighterWingSpecAPI)value;if(matches(value,state,true,"faction"))ids.add(f.getId());if(matches(value,state,true,"role")&&f.getRoleDesc()!=null&&!f.getRoleDesc().trim().isEmpty())roles.add(f.getRoleDesc().trim());maxRange=Math.max(maxRange,(int)Math.ceil(f.getRange()));try{maxOp=Math.max(maxOp,(int)Math.ceil(f.getOpCost(null)));}catch(RuntimeException ignored){} if(f.getVariant()!=null&&f.getVariant().getHullSpec()!=null)maxCrew=Math.max(maxCrew,(int)Math.ceil(f.getVariant().getHullSpec().getMinCrew()));}
       else {WeaponSpecAPI w=(WeaponSpecAPI)value;if(matches(value,state,false,"faction"))ids.add(w.getWeaponId());if(matches(value,state,false,"size")&&w.getSize()!=null)sizes.add(w.getSize().name());if(matches(value,state,false,"role")&&w.getPrimaryRoleStr()!=null&&!w.getPrimaryRoleStr().trim().isEmpty())roles.add(w.getPrimaryRoleStr().trim());maxRange=Math.max(maxRange,(int)Math.ceil(w.getMaxRange()));try{maxOp=Math.max(maxOp,(int)Math.ceil(w.getOrdnancePointCost(null)));}catch(RuntimeException ignored){}}
       if(matches(value,state,fighter))keep.add(item);
     }
@@ -164,8 +154,9 @@ public final class FilterMod extends BaseModPlugin {
     UI plugin=new UI(state,fighter,picker,script); CustomPanelAPI p=Global.getSettings().createCustom(190,450,plugin); plugin.panel=p;
     TooltipMakerAPI ui=p.createUIElement(190,450,false); ui.addSectionHeading("FILTERS",com.fs.starfarer.api.ui.Alignment.MID,0);
     ui.addPara("Role",3); plugin.roleButton=ui.addButton("Role: All", "role", 170, 20, 1);
-    ui.addPara("Faction",3); plugin.factionButton=ui.addButton("Faction: All", "faction", 170, 20, 1);
-    if(!fighter){ui.addPara("Size",3);plugin.sizeButton=ui.addButton("Size: All", "size", 170, 20, 1);ui.addPara("Type",3);plugin.typeButton=ui.addButton("Type: All", "type", 170, 20, 1);plugin.addSlider(ui,"Range","range");}
+    ui.addPara("Manufacturer",3); plugin.factionButton=ui.addButton("Maker: All", "faction", 170, 20, 1);
+    if(!fighter){ui.addPara("Size",3);plugin.sizeButton=ui.addButton("Size: All", "size", 170, 20, 1);ui.addPara("Type",3);plugin.typeButton=ui.addButton("Type: All", "type", 170, 20, 1);}
+    plugin.addSlider(ui,"Range","range");
     plugin.addSlider(ui,"OP cost","op");
     if(fighter)plugin.addSlider(ui,"Crew per fighter","crew");
     plugin.clear=ui.addButton("CLEAR", "clear", 170, 22, 4); plugin.mainUI=ui; p.addUIElement(ui).inTL(0,0); parent.addComponent(p).rightOfTop(picker,5);return p;
@@ -183,7 +174,7 @@ public final class FilterMod extends BaseModPlugin {
       if(typeButton!=null&&typeButton.isChecked()){typeButton.setChecked(false);openChoiceMenu("type");}
       if(sizeButton!=null&&sizeButton.isChecked()){sizeButton.setChecked(false);openChoiceMenu("size");}
       if(choiceMenu!=null){if(menuBack!=null&&menuBack.isChecked()){menuBack.setChecked(false);closeChoiceMenu();}else if(menuAll!=null&&menuAll.isChecked()){menuAll.setChecked(false);selected(choiceKind).clear();for(ButtonAPI button:choices.keySet())button.setChecked(false);}else{Set<String> active=selected(choiceKind);for(Map.Entry<ButtonAPI,String> e:choices.entrySet()){if(e.getKey().isChecked())active.add(e.getValue());else active.remove(e.getValue());}}}
-      if(factionButton!=null){if(s.factions.size()==1){String id=s.factions.iterator().next();FactionAPI f=COMMON_FACTION.equals(id)?null:Global.getSector().getFaction(id);factionButton.setText(COMMON_FACTION.equals(id)?"Common / unknown":f==null?caption("Faction",s.factions):f.getDisplayName());}else factionButton.setText(caption("Faction",s.factions));}
+      if(factionButton!=null)factionButton.setText(caption("Maker",s.factions));
       if(roleButton!=null)roleButton.setText(caption("Role",s.roles));if(sizeButton!=null)sizeButton.setText(caption("Size",s.sizes));if(typeButton!=null)typeButton.setText(caption("Type",s.types));
       for(Slider slider:sliders)slider.updateLabel();
       String now=s.factions+"|"+s.roles+"|"+s.types+"|"+s.sizes+"|"+s.minRange+"|"+s.maxRange+"|"+s.minOp+"|"+s.maxOp+"|"+s.minCrew+"|"+s.maxCrew;
@@ -197,7 +188,7 @@ public final class FilterMod extends BaseModPlugin {
       else if("size".equals(kind)){if(script.listedSizes.contains("SMALL"))options.put("Small","SMALL");if(script.listedSizes.contains("MEDIUM"))options.put("Medium","MEDIUM");if(script.listedSizes.contains("LARGE"))options.put("Large","LARGE");}
       else if("type".equals(kind)){options.put("Projectile","projectile");options.put("Beam","beam");}
       else if("role".equals(kind)){for(String role:script.listedRoles)options.put(role,role);}
-      removeUIElement(panel,mainUI);mainUIVisible=false;choiceMenu=panel.createUIElement(185,440,true);choiceMenu.addSectionHeading("SELECT "+kind.toUpperCase(Locale.ROOT),Alignment.MID,0);
+      removeUIElement(panel,mainUI);mainUIVisible=false;choiceMenu=panel.createUIElement(185,440,true);choiceMenu.addSectionHeading("SELECT "+("faction".equals(kind)?"MANUFACTURER":kind.toUpperCase(Locale.ROOT)),Alignment.MID,0);
       menuBack=choiceMenu.addButton("Done", "back", 168, 20, 2);menuAll=choiceMenu.addButton("Select all", "all", 168, 20, 2);
       for(Map.Entry<String,String> e:options.entrySet()){ButtonAPI button=choiceMenu.addAreaCheckbox(e.getKey(),e.getValue(),Global.getSettings().getBasePlayerColor(),Global.getSettings().getBasePlayerColor().darker().darker(),Global.getSettings().getBasePlayerColor(),168,20,2);button.setChecked(selected(kind).contains(e.getValue()));choices.put(button,e.getValue());}
       if(options.isEmpty())choiceMenu.addPara("No options available",4);panel.addUIElement(choiceMenu).inTL(2,2);

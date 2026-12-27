@@ -1,6 +1,7 @@
 package starsector.refitfilters;
 
 import com.fs.starfarer.api.loading.WeaponSpecAPI;
+import com.fs.starfarer.api.loading.FighterWingSpecAPI;
 import com.fs.starfarer.api.combat.WeaponAPI;
 import com.fs.starfarer.api.ui.CustomPanelAPI;
 import com.fs.starfarer.api.ui.ScrollPanelAPI;
@@ -17,6 +18,8 @@ public class FilterLogicTest {
   public static class Items { final List<Object> items=new ArrayList<Object>(); public List<Object> getItems(){return items;} public void clear(){items.clear();} public void addItem(Object item){items.add(item);} }
   public static class Item { final Tooltip tooltip; Item(WeaponSpecAPI spec){tooltip=new Tooltip(spec);} public Tooltip getTooltip(){return tooltip;} }
   public static class Tooltip { WeaponSpecAPI spec; Tooltip(WeaponSpecAPI s){spec=s;} }
+  public static class FighterItem { final FighterTooltip tooltip; FighterItem(FighterWingSpecAPI spec){tooltip=new FighterTooltip(spec);} public FighterTooltip getTooltip(){return tooltip;} }
+  public static class FighterTooltip { FighterWingSpecAPI spec; FighterTooltip(FighterWingSpecAPI s){spec=s;} }
   static WeaponSpecAPI weapon(final float range){
     return (WeaponSpecAPI)Proxy.newProxyInstance(WeaponSpecAPI.class.getClassLoader(),new Class<?>[]{WeaponSpecAPI.class},(p,m,a)->{
       switch(m.getName()){
@@ -31,6 +34,25 @@ public class FilterLogicTest {
     });
   }
   static void require(boolean result,String message){if(!result)throw new AssertionError(message);}
+  static FighterWingSpecAPI fighter(final float range){
+    return (FighterWingSpecAPI)Proxy.newProxyInstance(FighterWingSpecAPI.class.getClassLoader(),new Class<?>[]{FighterWingSpecAPI.class},(p,m,a)->{
+      switch(m.getName()){
+        case "getRange": return range;
+        case "getRoleDesc": return "Bomber";
+        case "getId": return "test_fighter_"+range;
+        case "getOpCost": return 10f;
+        default: if(m.getReturnType()==boolean.class)return false; if(m.getReturnType()==float.class)return 0f; if(m.getReturnType()==int.class)return 0; return null;
+      }
+    });
+  }
+  static void testFighterRange() throws Exception {
+    FilterMod.State state=new FilterMod.State();FilterMod.RefitScript script=new FilterMod.RefitScript();Picker picker=new Picker();
+    FighterItem near=new FighterItem(fighter(2000)), middle=new FighterItem(fighter(4000)), far=new FighterItem(fighter(6000));
+    picker.inner.items.items.addAll(Arrays.<Object>asList(near,middle,far));state.minRange="3000";state.maxRange="5000";
+    FilterMod.apply(picker,state,true,script);
+    require(picker.inner.items.items.equals(Arrays.<Object>asList(middle)),"fighter range must filter wings within inclusive bounds");
+    require(script.rangeMaximum==6000,"fighter slider maximum must use available wing range before our filters");
+  }
   static void testElementRemoval(){
     final UIComponentAPI[] removed=new UIComponentAPI[1];
     CustomPanelAPI panel=(CustomPanelAPI)Proxy.newProxyInstance(CustomPanelAPI.class.getClassLoader(),new Class<?>[]{CustomPanelAPI.class},(p,m,a)->{if(m.getName().equals("removeComponent"))removed[0]=(UIComponentAPI)a[0];return null;});
@@ -57,6 +79,7 @@ public class FilterLogicTest {
   public static void main(String[] args) throws Exception {
     testElementRemoval();
     testTwoHandleSlider();
+    testFighterRange();
     FilterMod.State state=new FilterMod.State(); FilterMod.RefitScript script=new FilterMod.RefitScript(); Picker picker=new Picker();
     Item shortWeapon=new Item(weapon(450)), boundaryWeapon=new Item(weapon(700)), longWeapon=new Item(weapon(900));
     picker.inner.items.items.addAll(Arrays.<Object>asList(shortWeapon,boundaryWeapon,longWeapon));
@@ -79,9 +102,9 @@ public class FilterLogicTest {
     state.clear();require(state.minRange.isEmpty()&&state.maxRange.isEmpty()&&state.factions.isEmpty()&&state.roles.isEmpty(),"clear resets state");
     require(FilterMod.inside(800,"800","900")&&FilterMod.inside(900,"800","900")&&!FilterMod.inside(901,"800","900"),"range bounds must be inclusive");
     require(FilterMod.sliderValue(0f,1000)==0&&FilterMod.sliderValue(.5f,1000)==500&&FilterMod.sliderValue(2f,1000)==1000,"slider positions must map and clamp to current maximum");
-    require(FilterMod.originHint("uaf_gun","uaf","Auroran Federation",null,null,null),"faction-prefixed equipment should be attributable");
-    require(!FilterMod.originHint("heavymauler","unrelated","Unrelated Faction","Common",null,null),"common equipment must not match an unrelated faction");
-    for(String id:Arrays.asList("heavymauler","hveldriver","heavyneedler"))require(!FilterMod.originHint(id,"remnant","Remnants","Common",null,null),id+" is common equipment, not Remnant faction equipment");
+    require("Common".equals(FilterMod.manufacturerKey(" Common ")),"manufacturer should be the equipment design type");
+    require("Common / unknown".equals(FilterMod.manufacturerKey(null)),"missing manufacturer must remain identifiable");
+    require("Auroran Federation".equals(FilterMod.manufacturerKey("Auroran Federation")),"modded manufacturer names must be preserved");
     System.out.println("Filter logic tests passed");
   }
 }
