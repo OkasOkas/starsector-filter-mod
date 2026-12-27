@@ -143,6 +143,11 @@ public final class FilterMod extends BaseModPlugin {
     if(keep.size()==items.size())return; call(list,"clear");for(Object item:keep)call(list,"addItem",item);
     script.lastCount=keep.size(); script.lastFirst=keep.isEmpty()?null:keep.get(0); script.lastLast=keep.isEmpty()?null:keep.get(keep.size()-1);
   }
+  // Scrollable UI elements are wrapped by the game; remove the wrapper from the parent.
+  static void removeUIElement(CustomPanelAPI panel,TooltipMakerAPI element){
+    ScrollPanelAPI scroller=element.getExternalScroller();
+    panel.removeComponent(scroller==null?element:scroller);
+  }
   static CustomPanelAPI makePanel(UIComponentAPI picker,State state,boolean fighter,UIPanelAPI parent,RefitScript script){
     UI plugin=new UI(state,fighter,picker,script); CustomPanelAPI p=Global.getSettings().createCustom(190,450,plugin); plugin.panel=p;
     TooltipMakerAPI ui=p.createUIElement(190,450,false); ui.addSectionHeading("FILTERS",com.fs.starfarer.api.ui.Alignment.MID,0);
@@ -154,7 +159,7 @@ public final class FilterMod extends BaseModPlugin {
     plugin.clear=ui.addButton("CLEAR", "clear", 170, 22, 4); plugin.mainUI=ui; p.addUIElement(ui).inTL(0,0); parent.addComponent(p).rightOfTop(picker,5);return p;
   }
   static final class UI implements CustomUIPanelPlugin {
-    final State s; final boolean fighter; final UIComponentAPI picker; final RefitScript script; final Map<Integer,TextFieldAPI> fields=new LinkedHashMap<Integer,TextFieldAPI>(); ButtonAPI clear, factionButton, roleButton, typeButton, sizeButton; CustomPanelAPI panel; TooltipMakerAPI mainUI, choiceMenu; String choiceKind; final Map<ButtonAPI,String> choices=new LinkedHashMap<ButtonAPI,String>(); PositionAPI position; String previous="";
+    final State s; final boolean fighter; final UIComponentAPI picker; final RefitScript script; final Map<Integer,TextFieldAPI> fields=new LinkedHashMap<Integer,TextFieldAPI>(); ButtonAPI clear, factionButton, roleButton, typeButton, sizeButton; CustomPanelAPI panel; TooltipMakerAPI mainUI, choiceMenu; boolean mainUIVisible=true; String choiceKind; final Map<ButtonAPI,String> choices=new LinkedHashMap<ButtonAPI,String>(); PositionAPI position; String previous="";
     UI(State s,boolean f,UIComponentAPI p,RefitScript script){this.s=s;fighter=f;picker=p;this.script=script;}
     void add(TooltipMakerAPI ui,String label,String v,int id){ui.addPara(label,3);TextFieldAPI t=ui.addTextField(170,18,"graphics/fonts/victor10.fnt",1);t.setText(v);fields.put(id,t);}
     public void advance(float amount){
@@ -171,7 +176,7 @@ public final class FilterMod extends BaseModPlugin {
       if(!now.equals(previous)){previous=now;script.dirty=true;try{call(picker,"notifyFilterChanged");}catch(Exception e){Global.getLogger(FilterMod.class).warn("Unable to refresh refit filters",e);}}
     }
     String value(int i){TextFieldAPI t=fields.get(i);return t==null?"":t.getText();}
-    void closeChoiceMenu(){if(choiceMenu!=null){panel.removeComponent(choiceMenu);choiceMenu=null;panel.addUIElement(mainUI).inTL(0,0);}choices.clear();choiceKind=null;}
+    void closeChoiceMenu(){if(choiceMenu!=null){removeUIElement(panel,choiceMenu);choiceMenu=null;}if(!mainUIVisible){panel.addUIElement(mainUI).inTL(0,0);mainUIVisible=true;}choices.clear();choiceKind=null;}
     void openChoiceMenu(String kind){try{
       if(choiceMenu!=null)closeChoiceMenu(); choiceKind=kind;
       Map<String,String> options=new LinkedHashMap<String,String>();
@@ -179,7 +184,7 @@ public final class FilterMod extends BaseModPlugin {
       else if("size".equals(kind)){options.put("Small","SMALL");options.put("Medium","MEDIUM");options.put("Large","LARGE");}
       else if("type".equals(kind)){options.put("Projectile","projectile");options.put("Beam","beam");}
       else if("role".equals(kind)){for(String role:availableRoles(picker,fighter))options.put(role,role);}
-      panel.removeComponent(mainUI);choiceMenu=panel.createUIElement(185,440,true);choiceMenu.addSectionHeading("SELECT "+kind.toUpperCase(Locale.ROOT),Alignment.MID,0);
+      removeUIElement(panel,mainUI);mainUIVisible=false;choiceMenu=panel.createUIElement(185,440,true);choiceMenu.addSectionHeading("SELECT "+kind.toUpperCase(Locale.ROOT),Alignment.MID,0);
       choices.put(choiceMenu.addButton("Back", "back", 168, 20, 2),"__BACK__"); choices.put(choiceMenu.addButton("All", "all", 168, 20, 2),"");
       for(Map.Entry<String,String> e:options.entrySet())choices.put(choiceMenu.addButton(e.getKey(),e.getValue(),168,20,2),e.getValue());
       if(options.isEmpty())choiceMenu.addPara("No options available",4);panel.addUIElement(choiceMenu).inTL(2,2);

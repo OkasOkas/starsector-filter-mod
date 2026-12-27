@@ -1,4 +1,5 @@
-{"id":"starsector_filter_mod","name":"Starsector Filter Mod","author":"","version":"0.1.2","description":"Experimental weapon and fighter picker filters.","gameVersion":"0.98a-RC8","utility":true,"jars":["jars/StarsectorFilterMod.jar"],"modPlugin":"starsector.refitfilters.FilterMod"}
+{"id":"starsector_filter_mod","name":"Starsector Filter Mod","author":"","version":"0.1.3","description":"Experimental weapon and fighter picker filters.","gameVersion":"0.98a-RC8","utility":true,"jars":["jars/StarsectorFilterMod.jar"],"modPlugin":"starsector.refitfilters.FilterMod"}
+
 
 
 

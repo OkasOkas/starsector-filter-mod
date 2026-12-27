@@ -2,6 +2,10 @@ package starsector.refitfilters;
 
 import com.fs.starfarer.api.loading.WeaponSpecAPI;
 import com.fs.starfarer.api.combat.WeaponAPI;
+import com.fs.starfarer.api.ui.CustomPanelAPI;
+import com.fs.starfarer.api.ui.ScrollPanelAPI;
+import com.fs.starfarer.api.ui.TooltipMakerAPI;
+import com.fs.starfarer.api.ui.UIComponentAPI;
 import java.lang.reflect.Proxy;
 import java.util.*;
 
@@ -27,7 +31,17 @@ public class FilterLogicTest {
     });
   }
   static void require(boolean result,String message){if(!result)throw new AssertionError(message);}
+  static void testElementRemoval(){
+    final UIComponentAPI[] removed=new UIComponentAPI[1];
+    CustomPanelAPI panel=(CustomPanelAPI)Proxy.newProxyInstance(CustomPanelAPI.class.getClassLoader(),new Class<?>[]{CustomPanelAPI.class},(p,m,a)->{if(m.getName().equals("removeComponent"))removed[0]=(UIComponentAPI)a[0];return null;});
+    ScrollPanelAPI wrapper=(ScrollPanelAPI)Proxy.newProxyInstance(ScrollPanelAPI.class.getClassLoader(),new Class<?>[]{ScrollPanelAPI.class},(p,m,a)->null);
+    TooltipMakerAPI scrolling=(TooltipMakerAPI)Proxy.newProxyInstance(TooltipMakerAPI.class.getClassLoader(),new Class<?>[]{TooltipMakerAPI.class},(p,m,a)->m.getName().equals("getExternalScroller")?wrapper:null);
+    TooltipMakerAPI plain=(TooltipMakerAPI)Proxy.newProxyInstance(TooltipMakerAPI.class.getClassLoader(),new Class<?>[]{TooltipMakerAPI.class},(p,m,a)->null);
+    FilterMod.removeUIElement(panel,scrolling);require(removed[0]==wrapper,"scrolling menu must remove its wrapper");
+    FilterMod.removeUIElement(panel,plain);require(removed[0]==plain,"non-scrolling element must remove itself");
+  }
   public static void main(String[] args) throws Exception {
+    testElementRemoval();
     FilterMod.State state=new FilterMod.State(); FilterMod.RefitScript script=new FilterMod.RefitScript(); Picker picker=new Picker();
     Item shortWeapon=new Item(weapon(450)), boundaryWeapon=new Item(weapon(700)), longWeapon=new Item(weapon(900));
     picker.inner.items.items.addAll(Arrays.<Object>asList(shortWeapon,boundaryWeapon,longWeapon));
