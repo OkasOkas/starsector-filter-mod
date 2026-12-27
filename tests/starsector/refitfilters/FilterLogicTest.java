@@ -49,6 +49,10 @@ public class FilterLogicTest {
     slider.moveValue(1000,true);require(slider.minimum()==900&&slider.upper()==900,"minimum cannot cross maximum");
     slider.moveValue(400,false);require(slider.minimum()==900&&slider.upper()==900,"maximum cannot cross minimum");
     slider.moveValue(1000,false);script.rangeMaximum=1200;require(slider.upper()==1200,"full-range maximum must follow the current picker");
+    slider.moveValue(0,true);slider.moveValue(0,false);require(slider.minimum()==0&&slider.upper()==0,"both handles can be at zero");
+    boolean chooseMin=FilterMod.chooseMinimumHandle(10f,10f,10,20);require(!chooseMin,"dragging right from overlapping zero handles must move maximum");
+    slider.moveValue(100,chooseMin);require(slider.minimum()==0&&slider.upper()==100,"maximum must be recoverable from zero");
+    require(FilterMod.chooseMinimumHandle(100f,100f,100,90),"dragging left from overlapping handles must move minimum");
   }
   public static void main(String[] args) throws Exception {
     testElementRemoval();
@@ -59,6 +63,7 @@ public class FilterLogicTest {
     state.minRange="700"; FilterMod.apply(picker,state,false,script);
     require(picker.inner.items.items.equals(Arrays.<Object>asList(boundaryWeapon,longWeapon)),"700 minimum should keep 700 and above");
     require(script.rangeMaximum==900&&script.opMaximum==10,"sliders must use the maximum of the vanilla picker before our filters");
+    require(script.listedSizes.equals(new HashSet<String>(Arrays.asList("MEDIUM"))),"size choices must contain only available sizes");
     FilterMod.apply(picker,state,false,script); require(picker.inner.items.items.size()==2,"unchanged list must remain stable");
     // Simulate the game rebuilding its original list after changing a filter.
     picker.inner.items.items.clear();picker.inner.items.items.addAll(Arrays.<Object>asList(shortWeapon,boundaryWeapon,longWeapon));
@@ -74,6 +79,8 @@ public class FilterLogicTest {
     state.clear();require(state.minRange.isEmpty()&&state.maxRange.isEmpty()&&state.factions.isEmpty()&&state.roles.isEmpty(),"clear resets state");
     require(FilterMod.inside(800,"800","900")&&FilterMod.inside(900,"800","900")&&!FilterMod.inside(901,"800","900"),"range bounds must be inclusive");
     require(FilterMod.sliderValue(0f,1000)==0&&FilterMod.sliderValue(.5f,1000)==500&&FilterMod.sliderValue(2f,1000)==1000,"slider positions must map and clamp to current maximum");
+    require(FilterMod.originHint("uaf_gun","uaf","Auroran Federation",null,Collections.<String>emptySet(),null,null,false),"faction-prefixed equipment should be attributable");
+    require(!FilterMod.originHint("heavymauler","unrelated","Unrelated Faction","Common",Collections.<String>emptySet(),null,null,false),"common equipment must not match an unrelated faction");
     System.out.println("Filter logic tests passed");
   }
 }
