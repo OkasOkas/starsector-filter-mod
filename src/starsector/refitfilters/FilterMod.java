@@ -89,6 +89,12 @@ public final class FilterMod extends BaseModPlugin {
   }
   static boolean inside(float n,String min,String max){try {return (min.trim().isEmpty()||n>=Float.parseFloat(min.trim()))&&(max.trim().isEmpty()||n<=Float.parseFloat(max.trim()));}catch(NumberFormatException e){return true;}}
   static int sliderValue(float fraction,int maximum){return Math.round(Math.max(0f,Math.min(1f,fraction))*Math.max(0,maximum));}
+  static int snapSliderValue(int value,int maximum,int step){
+    int end=Math.max(0,maximum), bounded=Math.max(0,Math.min(end,value));
+    if(bounded==end||end==0)return end;
+    int snapped=(int)(Math.round((double)bounded/Math.max(1,step))*Math.max(1,step));
+    return Math.min(end,snapped);
+  }
   static boolean chooseMinimumHandle(float low,float high,int startX,int currentX){if(Math.abs(low-high)<1f&&currentX!=startX)return currentX<startX;return Math.abs(startX-low)<Math.abs(startX-high);}
   static boolean matchesAny(String value,Set<String> filters){if(filters.isEmpty())return true;for(String filter:filters)if(value!=null&&value.equalsIgnoreCase(filter))return true;return false;}
   static final String COMMON_FACTION="Common / unknown";
@@ -197,6 +203,7 @@ public final class FilterMod extends BaseModPlugin {
       final String key; final UIComponentAPI track; final LabelAPI values;
       Slider(String key,UIComponentAPI track,LabelAPI values){this.key=key;this.track=track;this.values=values;}
       int maximum(){return "range".equals(key)?script.rangeMaximum:"op".equals(key)?script.opMaximum:script.crewMaximum;}
+      int step(){return "range".equals(key)?50:1;}
       String minText(){return "range".equals(key)?s.minRange:"op".equals(key)?s.minOp:s.minCrew;}
       String maxText(){return "range".equals(key)?s.maxRange:"op".equals(key)?s.maxOp:s.maxCrew;}
       int parse(String text,int fallback){try{return text.isEmpty()?fallback:Math.max(0,Integer.parseInt(text));}catch(NumberFormatException e){return fallback;}}
@@ -206,14 +213,14 @@ public final class FilterMod extends BaseModPlugin {
       float left(){return position.getX()+13f;} float width(){return 160f;} float centerY(){return track.getPosition().getY()+track.getPosition().getHeight()/2f;}
       float xFor(int n){int max=maximum();return left()+(max<=0?0f:Math.min(1f,(float)n/max))*width();}
       void updateLabel(){values.setAlignment(Alignment.MID);values.setText(minimum()+"  -  "+upper());}
-      void moveValue(int value,boolean minHandle){int max=maximum();value=Math.max(0,Math.min(max,value));if(minHandle)setMinimum(Math.min(value,Math.min(upper(),max)));else setUpper(Math.max(value,Math.min(minimum(),max)));}
+      void moveValue(int value,boolean minHandle){int max=maximum();value=snapSliderValue(value,max,step());if(minHandle)setMinimum(Math.min(value,Math.min(upper(),max)));else setUpper(Math.max(value,Math.min(minimum(),max)));}
       void move(int x,boolean minHandle){moveValue(sliderValue((x-left())/width(),maximum()),minHandle);}
       void draw(float alpha){float x1=left(),x2=x1+width(),y=centerY(),low=xFor(minimum()),high=xFor(upper());GL11.glColor4f(.16f,.34f,.40f,.9f*alpha);GL11.glRectf(x1,y-2,x2,y+2);GL11.glColor4f(.12f,.69f,.85f,alpha);GL11.glRectf(low,y-3,high,y+3);GL11.glColor4f(.75f,.92f,.98f,alpha);GL11.glRectf(low-4,y-7,low+4,y+7);GL11.glRectf(high-4,y-7,high+4,y+7);}
     }
     public void positionChanged(PositionAPI p){position=p;}
     public void renderBelow(float a){if(position==null)return; GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS); GL11.glDisable(GL11.GL_TEXTURE_2D); GL11.glEnable(GL11.GL_BLEND); GL11.glBlendFunc(GL11.GL_SRC_ALPHA,GL11.GL_ONE_MINUS_SRC_ALPHA); GL11.glColor4f(0.01f,0.04f,0.06f,0.96f*a); GL11.glRectf(position.getX(),position.getY(),position.getX()+position.getWidth(),position.getY()+position.getHeight());GL11.glPopAttrib();}
     public void render(float a){if(!mainUIVisible||position==null)return;GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);GL11.glDisable(GL11.GL_TEXTURE_2D);GL11.glEnable(GL11.GL_BLEND);GL11.glBlendFunc(GL11.GL_SRC_ALPHA,GL11.GL_ONE_MINUS_SRC_ALPHA);for(Slider slider:sliders)slider.draw(a);GL11.glPopAttrib();}
-    public void processInput(List<InputEventAPI> events){if(!mainUIVisible||position==null)return;for(InputEventAPI e:events){if(e.isConsumed())continue;if(e.isLMBDownEvent()){for(Slider slider:sliders){if(e.getX()>=slider.left()-7&&e.getX()<=slider.left()+slider.width()+7&&Math.abs(e.getY()-slider.centerY())<=11){dragging=slider;activeSlider=slider;dragStartX=e.getX();float low=slider.xFor(slider.minimum()),high=slider.xFor(slider.upper());dragAmbiguous=Math.abs(low-high)<1f;draggingMinimum=chooseMinimumHandle(low,high,dragStartX,dragStartX);if(!dragAmbiguous)slider.move(e.getX(),draggingMinimum);e.consume();break;}}}else if(dragging!=null&&(e.isMouseMoveEvent()||e.isLMBUpEvent())){if(dragAmbiguous&&e.getX()!=dragStartX){draggingMinimum=chooseMinimumHandle(dragging.xFor(dragging.minimum()),dragging.xFor(dragging.upper()),dragStartX,e.getX());dragAmbiguous=false;}if(!dragAmbiguous)dragging.move(e.getX(),draggingMinimum);if(e.isLMBUpEvent())dragging=null;e.consume();}else if(activeSlider!=null&&e.isKeyDownEvent()&&(e.getEventValue()==Keyboard.KEY_LEFT||e.getEventValue()==Keyboard.KEY_RIGHT)){if(dragAmbiguous){draggingMinimum=e.getEventValue()==Keyboard.KEY_LEFT;dragAmbiguous=false;}int step=e.isShiftDown()?10:1;int current=draggingMinimum?activeSlider.minimum():activeSlider.upper();activeSlider.moveValue(current+(e.getEventValue()==Keyboard.KEY_LEFT?-step:step),draggingMinimum);e.consume();}}}
+    public void processInput(List<InputEventAPI> events){if(!mainUIVisible||position==null)return;for(InputEventAPI e:events){if(e.isConsumed())continue;if(e.isLMBDownEvent()){for(Slider slider:sliders){if(e.getX()>=slider.left()-7&&e.getX()<=slider.left()+slider.width()+7&&Math.abs(e.getY()-slider.centerY())<=11){dragging=slider;activeSlider=slider;dragStartX=e.getX();float low=slider.xFor(slider.minimum()),high=slider.xFor(slider.upper());dragAmbiguous=Math.abs(low-high)<1f;draggingMinimum=chooseMinimumHandle(low,high,dragStartX,dragStartX);if(!dragAmbiguous)slider.move(e.getX(),draggingMinimum);e.consume();break;}}}else if(dragging!=null&&(e.isMouseMoveEvent()||e.isLMBUpEvent())){if(dragAmbiguous&&e.getX()!=dragStartX){draggingMinimum=chooseMinimumHandle(dragging.xFor(dragging.minimum()),dragging.xFor(dragging.upper()),dragStartX,e.getX());dragAmbiguous=false;}if(!dragAmbiguous)dragging.move(e.getX(),draggingMinimum);if(e.isLMBUpEvent())dragging=null;e.consume();}else if(activeSlider!=null&&e.isKeyDownEvent()&&(e.getEventValue()==Keyboard.KEY_LEFT||e.getEventValue()==Keyboard.KEY_RIGHT)){if(dragAmbiguous){draggingMinimum=e.getEventValue()==Keyboard.KEY_LEFT;dragAmbiguous=false;}int step=activeSlider.step()*(e.isShiftDown()?10:1);int current=draggingMinimum?activeSlider.minimum():activeSlider.upper();activeSlider.moveValue(current+(e.getEventValue()==Keyboard.KEY_LEFT?-step:step),draggingMinimum);e.consume();}}}
     public void buttonPressed(Object id){}
   }
 }

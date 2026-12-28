@@ -76,6 +76,11 @@ public class FilterLogicTest {
     boolean chooseMin=FilterMod.chooseMinimumHandle(10f,10f,10,20);require(!chooseMin,"dragging right from overlapping zero handles must move maximum");
     slider.moveValue(100,chooseMin);require(slider.minimum()==0&&slider.upper()==100,"maximum must be recoverable from zero");
     require(FilterMod.chooseMinimumHandle(100f,100f,100,90),"dragging left from overlapping handles must move minimum");
+    state.clear();slider.moveValue(124,true);require(slider.minimum()==100,"range handle must snap to 50-unit increments");
+    slider.moveValue(126,true);require(slider.minimum()==150,"range handle must round to the nearest 50");
+    script.opMaximum=20;FilterMod.UI.Slider op=ui.new Slider("op",null,null);op.moveValue(7,false);require(op.upper()==7,"OP slider must retain 1-unit increments");
+    script.crewMaximum=8;FilterMod.UI.Slider crew=ui.new Slider("crew",null,null);crew.moveValue(3,false);require(crew.upper()==3,"crew slider must retain 1-unit increments");
+    script.rangeMaximum=925;state.clear();slider.moveValue(925,false);require(slider.upper()==925,"an unaligned maximum must remain reachable");
   }
   public static void main(String[] args) throws Exception {
     testElementRemoval();
@@ -110,6 +115,8 @@ public class FilterLogicTest {
     limited.inner.items.items.add(new Item(weapon(500,false)));limited.inner.items.items.add(new Item(weapon(900,true)));limitedState.maxRange="600";FilterMod.apply(limited,limitedState,false,limitedScript);
     require(limitedScript.listedTypes.equals(new HashSet<String>(Arrays.asList("projectile"))),"other active filters must limit available type choices");
     require(FilterMod.sliderValue(0f,1000)==0&&FilterMod.sliderValue(.5f,1000)==500&&FilterMod.sliderValue(2f,1000)==1000,"slider positions must map and clamp to current maximum");
+    require(FilterMod.snapSliderValue(124,1000,50)==100&&FilterMod.snapSliderValue(126,1000,50)==150,"slider values should snap to the nearest step");
+    require(FilterMod.snapSliderValue(925,925,50)==925&&FilterMod.snapSliderValue(0,15,50)==0&&FilterMod.snapSliderValue(15,15,50)==15,"slider endpoints must stay reachable even when maximum is not divisible by step");
     require("Common".equals(FilterMod.manufacturerKey(" Common ")),"manufacturer should be the equipment design type");
     require("Common / unknown".equals(FilterMod.manufacturerKey(null)),"missing manufacturer must remain identifiable");
     require("Auroran Federation".equals(FilterMod.manufacturerKey("Auroran Federation")),"modded manufacturer names must be preserved");
