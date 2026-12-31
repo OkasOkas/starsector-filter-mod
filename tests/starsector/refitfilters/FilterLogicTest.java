@@ -3,6 +3,7 @@ package starsector.refitfilters;
 import com.fs.starfarer.api.loading.WeaponSpecAPI;
 import com.fs.starfarer.api.loading.FighterWingSpecAPI;
 import com.fs.starfarer.api.combat.WeaponAPI;
+import com.fs.starfarer.api.combat.DamageType;
 import com.fs.starfarer.api.ui.CustomPanelAPI;
 import com.fs.starfarer.api.ui.ScrollPanelAPI;
 import com.fs.starfarer.api.ui.TooltipMakerAPI;
@@ -21,7 +22,8 @@ public class FilterLogicTest {
   public static class FighterItem { final FighterTooltip tooltip; FighterItem(FighterWingSpecAPI spec){tooltip=new FighterTooltip(spec);} public FighterTooltip getTooltip(){return tooltip;} }
   public static class FighterTooltip { FighterWingSpecAPI spec; FighterTooltip(FighterWingSpecAPI s){spec=s;} }
   static WeaponSpecAPI weapon(final float range){return weapon(range,false);}
-  static WeaponSpecAPI weapon(final float range,final boolean beam){
+  static WeaponSpecAPI weapon(final float range,final boolean beam){return weapon(range,beam,null);}
+  static WeaponSpecAPI weapon(final float range,final boolean beam,final DamageType damageType){
     return (WeaponSpecAPI)Proxy.newProxyInstance(WeaponSpecAPI.class.getClassLoader(),new Class<?>[]{WeaponSpecAPI.class},(p,m,a)->{
       switch(m.getName()){
         case "getMaxRange": return range;
@@ -30,6 +32,7 @@ public class FilterLogicTest {
         case "getWeaponId": return "test"+range;
         case "getOrdnancePointCost": return range==450f?3f:range==700f?6f:10f;
         case "isBeam": return beam;
+        case "getDamageType": return damageType;
         default: if(m.getReturnType()==boolean.class)return false; if(m.getReturnType()==float.class)return 0f; if(m.getReturnType()==int.class)return 0; return null;
       }
     });
@@ -53,6 +56,19 @@ public class FilterLogicTest {
     FilterMod.apply(picker,state,true,script);
     require(picker.inner.items.items.equals(Arrays.<Object>asList(middle)),"fighter range must filter wings within inclusive bounds");
     require(script.rangeMaximum==6000,"fighter slider maximum must use available wing range before our filters");
+  }
+  static void testDamageTypes() throws Exception {
+    FilterMod.State state=new FilterMod.State();FilterMod.RefitScript script=new FilterMod.RefitScript();Picker picker=new Picker();
+    Item kinetic=new Item(weapon(500,false,DamageType.KINETIC)), explosive=new Item(weapon(700,false,DamageType.HIGH_EXPLOSIVE)), frag=new Item(weapon(900,false,DamageType.FRAGMENTATION));
+    picker.inner.items.items.addAll(Arrays.<Object>asList(kinetic,explosive,frag));state.damageTypes.add("HIGH_EXPLOSIVE");state.damageTypes.add("FRAGMENTATION");
+    FilterMod.apply(picker,state,false,script);
+    require(picker.inner.items.items.equals(Arrays.<Object>asList(explosive,frag)),"multiple damage types must match either selection");
+    require(script.listedDamageTypes.equals(new HashSet<String>(Arrays.asList("KINETIC","HIGH_EXPLOSIVE","FRAGMENTATION"))),"selected damage types must not hide other available damage choices");
+    picker.inner.items.items.clear();picker.inner.items.items.addAll(Arrays.<Object>asList(kinetic,explosive,frag));state.maxRange="750";script.dirty=true;FilterMod.apply(picker,state,false,script);
+    require(picker.inner.items.items.equals(Arrays.<Object>asList(explosive)),"damage and range filters must combine");
+    require(script.listedDamageTypes.equals(new HashSet<String>(Arrays.asList("KINETIC","HIGH_EXPLOSIVE"))),"other filters must limit available damage choices");
+    state.clear();require(state.damageTypes.isEmpty(),"clear must reset damage selections");
+    require("UNKNOWN".equals(FilterMod.damageTypeKey(weapon(500,false,null))),"unspecified damage must remain selectable");
   }
   static void testElementRemoval(){
     final UIComponentAPI[] removed=new UIComponentAPI[1];
@@ -86,6 +102,8 @@ public class FilterLogicTest {
     testElementRemoval();
     testTwoHandleSlider();
     testFighterRange();
+    testDamageTypes();
+    require(FilterMod.filterPanelHeight(600)==600&&FilterMod.filterPanelHeight(200)==450,"filter panel should match tall pickers and retain room for controls on short ones");
     FilterMod.State state=new FilterMod.State(); FilterMod.RefitScript script=new FilterMod.RefitScript(); Picker picker=new Picker();
     Item shortWeapon=new Item(weapon(450)), boundaryWeapon=new Item(weapon(700)), longWeapon=new Item(weapon(900));
     picker.inner.items.items.addAll(Arrays.<Object>asList(shortWeapon,boundaryWeapon,longWeapon));
