@@ -16,7 +16,7 @@ import org.lwjgl.input.Keyboard;
 
 /** Experimental 0.98a picker integration. UI traversal based on Refit Filters Weapon Class (CC0). */
 public final class FilterMod extends BaseModPlugin {
-  @Override public void onGameLoad(boolean newGame) { Global.getSector().addTransientScript(new RefitScript()); }
+  @Override public void onGameLoad(boolean newGame) { Global.getSector().addTransientScript(new RefitScript()); Global.getSector().addTransientScript(new ShipMarketFilters()); }
   static final class State {
     String minRange="", maxRange="", minOp="", maxOp="", minCrew="", maxCrew="";
     final Set<String> sizes=new LinkedHashSet<String>(), roles=new LinkedHashSet<String>(), types=new LinkedHashSet<String>(), damageTypes=new LinkedHashSet<String>(), factions=new LinkedHashSet<String>();
